@@ -401,41 +401,43 @@ func installZip(root string, a *App, zipPath, version string, progress progressF
 		}
 	}
 
-	// backup of what is replaced / removed (one level: the last version)
+	// backup of what is replaced / removed (one level: the last version). A first install has
+	// nothing to go back to: no backup, no Rollback.
+	stampPath := filepath.Join(dest, stampName)
 	os.RemoveAll(backup)
-	if err := os.MkdirAll(backup, 0o755); err != nil {
-		return nil, permErr(err, backup)
-	}
-	b := Backup{App: a.Key, To: version, Date: now(), Restore: []string{}, Added: []string{}}
 	if prev != nil {
-		b.From = prev.Version
-	}
-	for _, w := range plan {
-		if w.exists {
-			if err := copyFile(w.target, filepath.Join(backup, "files", filepath.FromSlash(w.rel))); err != nil {
-				return nil, permErr(err, backup)
-			}
-			b.Restore = append(b.Restore, w.rel)
-		} else {
-			b.Added = append(b.Added, w.rel)
-		}
-	}
-	for _, rel := range remove {
-		if err := copyFile(filepath.Join(dest, filepath.FromSlash(rel)), filepath.Join(backup, "files", filepath.FromSlash(rel))); err != nil {
+		if err := os.MkdirAll(backup, 0o755); err != nil {
 			return nil, permErr(err, backup)
 		}
-		b.Restore = append(b.Restore, rel)
-	}
-	stampPath := filepath.Join(dest, stampName)
-	if _, err := os.Stat(stampPath); err == nil {
-		copyFile(stampPath, filepath.Join(backup, stampName))
-	}
-	bj, _ := json.MarshalIndent(b, "", " ")
-	if err := os.WriteFile(filepath.Join(backup, "backup.json"), bj, 0o644); err != nil {
-		return nil, permErr(err, backup)
+		b := Backup{App: a.Key, To: version, Date: now(), Restore: []string{}, Added: []string{}}
+		b.From = prev.Version
+		for _, w := range plan {
+			if w.exists {
+				if err := copyFile(w.target, filepath.Join(backup, "files", filepath.FromSlash(w.rel))); err != nil {
+					return nil, permErr(err, backup)
+				}
+				b.Restore = append(b.Restore, w.rel)
+			} else {
+				b.Added = append(b.Added, w.rel)
+			}
+		}
+		for _, rel := range remove {
+			if err := copyFile(filepath.Join(dest, filepath.FromSlash(rel)), filepath.Join(backup, "files", filepath.FromSlash(rel))); err != nil {
+				return nil, permErr(err, backup)
+			}
+			b.Restore = append(b.Restore, rel)
+		}
+		if _, err := os.Stat(stampPath); err == nil {
+			copyFile(stampPath, filepath.Join(backup, stampName))
+		}
+		bj, _ := json.MarshalIndent(b, "", " ")
+		if err := os.WriteFile(filepath.Join(backup, "backup.json"), bj, 0o644); err != nil {
+			return nil, permErr(err, backup)
+		}
 	}
 
 	// write
+
 	for i, w := range plan {
 		if err := copyFile(w.src, w.target); err != nil {
 			return nil, permErr(err, w.target)

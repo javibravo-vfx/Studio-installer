@@ -241,8 +241,9 @@ func TestNamesAndVersions(t *testing.T) {
 			t.Errorf("isNewer(%s, %s) != %v", c.a, c.b, c.want)
 		}
 	}
-	if !strings.Contains(plainNotesPortable("## 1.0\n- **Bold** `code`\n  - sub"), "•  Bold code") {
-		t.Error("notes")
+	got := plainNotesPortable("- **Lookdev** size: Small\n  and Large\n- `dev/test.py` ok\n\n## Install\n\n1. Download it\n")
+	if got != "•  Lookdev size: Small and Large\n•  dev/test.py ok" {
+		t.Errorf("notes: %q", got)
 	}
 }
 

@@ -10,8 +10,8 @@
 | :--- | :--- |
 | Windows 10 / 11 | **[Download StudioToolbarInstaller.exe](https://github.com/javibravo-vfx/StudioToolbar-installer/releases/latest)** |
 
-Portable: put it anywhere (e.g. `T:\.studio-toolbar\`) and run it. Windows may show SmartScreen the first
-time (unsigned): *More info ▸ Run anyway*. It updates itself.
+Portable, about 7 MB, nothing to install: put it anywhere (e.g. `T:\.studio-toolbar\`) and run it.
+Windows may show SmartScreen the first time (unsigned): *More info ▸ Run anyway*. It updates itself.
 
 **Part of Studio Toolbar** — for [3ds Max](https://github.com/javibravo-vfx/StudioToolbar-max), [Nuke](https://github.com/javibravo-vfx/StudioToolbar-nuke), [Maya](https://github.com/javibravo-vfx/StudioToolbar-maya), [Houdini](https://github.com/javibravo-vfx/StudioToolbar-houdini) and [Blender](https://github.com/javibravo-vfx/StudioToolbar-blender).
 
@@ -23,6 +23,7 @@ time (unsigned): *More info ▸ Run anyway*. It updates itself.
 - **Rollback** — the version before the last update, back in one click.
 - **Works without internet** — install release ZIPs downloaded on another machine; and if only some programs may go online, it downloads through Windows' `curl.exe`.
 - **Scheduled updates** — `StudioToolbarInstaller.exe --update` for a Windows scheduled task.
+- **Small and fast** — a single ~7 MB exe in Go, the same way as Photo Lite Fast.
 
 ## Screenshot
 

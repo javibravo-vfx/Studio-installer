@@ -23,7 +23,7 @@ Select an app to see its folder, who installed it and when, each hook on this PC
 | **Install on this PC** | hooks the ticked toolbars into this PC (if one isn't on the drive yet, it offers to install it there first). Restart the program after. |
 | **Uninstall from this PC…** | removes only what the installer added; the drive is not touched. |
 | **Rollback…** | the selected app on the drive goes back to the version before the last update (one level). |
-| **Install from ZIP…** | release ZIPs you downloaded by hand (`StudioToolbar-max-2.22.0.zip`, `StudioToolbar-shared-main.zip`…) — for PCs without internet. |
+| **Install from ZIP…** (top bar) | release ZIPs you downloaded by hand (`StudioToolbar-max-2.22.0.zip`, `StudioToolbar-shared-main.zip`…) — for PCs without internet. |
 
 ## What "install on this PC" writes
 
@@ -50,7 +50,7 @@ A lock (`<drive>\.stinstaller\lock`) stops two people updating at once. Log: `<d
 
 ## No internet / firewall
 
-- The installer downloads from `api.github.com` and `github.com`. If Python can't connect but Windows can
+- The installer downloads from `api.github.com` and `github.com`. If it can't connect but Windows can
   (a firewall that only lets some programs out), it retries through `curl.exe`, built into Windows 10 / 11.
 - No internet at all: download the release ZIPs on another machine and use **Install from ZIP…**.
 - Test from a `cmd`: `curl -I https://api.github.com/repos/javibravo-vfx/StudioToolbar-max/releases/latest` → `HTTP/1.1 200`.
@@ -62,7 +62,9 @@ StudioToolbarInstaller.exe --update                  updates every app already o
 StudioToolbarInstaller.exe --update --apps max,nuke  only these
 StudioToolbarInstaller.exe --install-local           hooks every toolbar on the drive into this PC
 StudioToolbarInstaller.exe --status                  versions on the drive, GitHub and this PC
---root "D:\pipeline\studio-toolbar"                  another drive folder (default: the one saved in the window)
+StudioToolbarInstaller.exe --zip StudioToolbar-max-2.22.0.zip   release ZIPs downloaded by hand
+--root "D:\pipeline\studio-toolbar"                  another drive folder (default: the one saved in the window);
+                                                     with no other option, the window opens on it
 ```
 
 Windows Task Scheduler ▸ Create Basic Task ▸ daily ▸ *Start a program*: `StudioToolbarInstaller.exe`,
@@ -70,12 +72,14 @@ arguments `--update`. The result goes to `<drive>\.stinstaller\install.log`.
 
 ## Development
 
+Go 1.23+, no dependencies — plain Win32 / GDI like Photo Lite Fast.
+
 ```
-pip install "PySide6-Essentials==6.8.*"
-python run.py                                         # the window, from source
-QT_QPA_PLATFORM=offscreen python tests/test_installer.py [screenshot folder]
+go test ./app                                         # drive install / update / rollback, this-PC hooks, versions
+python3 scripts/build_resources.py                    # icon, manifest, version → app/resource_windows_amd64.syso (needs clang)
+GOOS=windows go build -trimpath -ldflags="-s -w -H windowsgui" -o StudioToolbarInstaller.exe ./app
 ```
 
-The apps it knows are in `stinstaller/apps.py` (repo, drive folder, zip layout). GitHub Actions runs the
-tests on Linux and Windows and builds the exe on every push; a push to `main` with a new `VERSION`
-(`stinstaller/__init__.py`) publishes the release.
+The apps it knows are in `app/apps.go` (repo, drive folder, zip layout). GitHub Actions runs the tests, builds
+the exe, runs it on Windows (a ZIP install, updates from GitHub, `--status`) and commits a screenshot of the
+real window to `docs/screenshot.png`; a push to `main` with a new `app/VERSION` publishes the release.

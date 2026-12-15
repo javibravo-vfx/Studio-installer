@@ -647,6 +647,10 @@ func paint(dc uintptr, w, h int) {
 	text(dc, R(S(58)+tw, S(2), S(60), top), "v"+Version, cDim, fontSmall, dtLeft)
 	bx := w - S(16) - S(118)
 	button(dc, R(bx, S(10), S(118), S(32)), "check", "Check GitHub", "Looks for new versions (also done when the window opens)", !ui.busy, false)
+	zw := textWidth(dc, "Install from ZIP…", fontUI) + S(32)
+	bx -= zw + S(8)
+	button(dc, R(bx, S(10), zw, S(32)), "zip", "Install from ZIP…",
+		"No internet here? Download the release ZIPs on another machine (StudioToolbar-max-2.22.0.zip…) and install them from here", !ui.busy, false)
 	dw := imin(S(340), imax(S(160), bx-S(420)))
 	dr := R(bx-S(10)-dw, S(10), dw, S(32))
 	addHit(dr, "root", "Where the toolbars live for the whole studio — click to pick another folder", !ui.busy)
@@ -749,9 +753,6 @@ func paint(dc uintptr, w, h int) {
 		button(dc, R(x, ay, wd, S(34)), b.a, b.l, b.tip, b.en, b.prim)
 		x += wd + S(8)
 	}
-	zw := bw("Install from ZIP…")
-	button(dc, R(imax(x+S(8), leftW-S(16)-zw), ay, zw, S(34)), "zip", "Install from ZIP…",
-		"No internet here? Download the release ZIPs on another machine (StudioToolbar-max-2.22.0.zip…) and install them from here", idle, false)
 	fill(dc, R(0, bottom, leftW, 1), cLine2)
 
 	// details

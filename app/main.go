@@ -5,6 +5,7 @@
 //	StudioToolbarInstaller.exe --update          updates every app already on the drive (scheduled task)
 //	StudioToolbarInstaller.exe --install-local   hooks every toolbar on the drive into this PC
 //	StudioToolbarInstaller.exe --status          versions on the drive, GitHub and this PC
+//	StudioToolbarInstaller.exe --zip a.zip,b.zip installs release ZIPs downloaded by hand (no internet)
 //	--root <folder>   another drive folder (default: the one saved in the window, else T:\.studio-toolbar)
 //	--apps max,nuke   only these apps
 package main
@@ -25,10 +26,11 @@ func main() {
 	ver := fs.Bool("version", false, "print the version")
 	root := fs.String("root", "", "studio drive folder")
 	appsArg := fs.String("apps", "", "only these apps (comma separated)")
+	zips := fs.String("zip", "", "release ZIPs to install on the drive (comma separated)")
 	after := fs.String("after-update", "", "")
 	cli := false
 	for _, a := range os.Args[1:] {
-		for _, f := range []string{"--update", "--install-local", "--status", "--version", "-h", "--help", "-help"} {
+		for _, f := range []string{"--update", "--install-local", "--status", "--version", "--zip", "-h", "--help", "-help"} {
 			if a == f {
 				cli = true
 			}
@@ -61,6 +63,8 @@ func main() {
 		os.Exit(cliInstallLocal(r, *appsArg))
 	case *status:
 		os.Exit(cliStatus(r))
+	case *zips != "":
+		os.Exit(cliZips(r, *zips))
 	default:
 		uiRoot = r
 		runUI()
@@ -155,6 +159,31 @@ func cliInstallLocal(root, arg string) int {
 		}
 	}
 	setRootEnv(root)
+	return code
+}
+
+func cliZips(root, list string) int {
+	code := 0
+	for _, p := range strings.Split(list, ",") {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		k, v, ok := identifyZip(p)
+		a := findApp(k)
+		if !ok || a == nil {
+			fmt.Printf("%s: not a Studio Toolbar release (StudioToolbar-<app>-<version>.zip)\n", p)
+			code = 2
+			continue
+		}
+		rep, err := installZip(root, a, p, v, nil)
+		if err != nil {
+			fmt.Printf("%-8s ERROR %v\n", a.Key, err)
+			code = 2
+			continue
+		}
+		fmt.Printf("%-8s %s -> %s  (%d written, %d kept)\n", a.Key, orDash(rep.Previous), rep.Version, len(rep.Written), len(rep.Kept))
+	}
 	return code
 }
 

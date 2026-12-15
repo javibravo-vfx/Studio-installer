@@ -62,12 +62,18 @@ jobs:
         with:
           go-version-file: go.mod
       - run: go test ./app
-      - name: Real run (version, update from GitHub, status)
+      - name: Real run (version, ZIP, update from GitHub, status)
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           $exe = "dist\StudioToolbarInstaller.exe"
           & $exe --version | Out-Host
-          & $exe --update --apps shared,max,nuke,houdini --root "$env:RUNNER_TEMP\demo\.studio-toolbar" | Out-Host
+          $root = "$env:RUNNER_TEMP\demo\.studio-toolbar"
+          # an older Max from a ZIP (as with no internet), then the rest from GitHub
+          gh release download v2.21.0 -R javibravo-vfx/StudioToolbar-max -p "*.zip" -D "$env:RUNNER_TEMP\zips"
+          & $exe --zip "$env:RUNNER_TEMP\zips\StudioToolbar-max-2.21.0.zip" --root $root | Out-Host
+          & $exe --update --apps shared,nuke,houdini --root $root | Out-Host
           & $exe --status --root "$env:RUNNER_TEMP\demo\.studio-toolbar" | Out-Host
           if (-not (Test-Path "$env:RUNNER_TEMP\demo\.studio-toolbar\max\StudioToolbar-max.py")) { throw "max not installed" }
           Get-Content "$env:RUNNER_TEMP\demo\.studio-toolbar\.stinstaller\install.log" | Out-Host
