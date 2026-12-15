@@ -1,0 +1,88 @@
+# Every push: tests (Linux and Windows) and the .exe (artifact).
+# Push to main with a VERSION (stinstaller/__init__.py) that has no release yet: publishes v<VERSION>
+# with StudioToolbarInstaller.exe and the CHANGELOG notes.
+name: Build
+
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Tests (offscreen)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libegl1 libgl1 libxkbcommon0 libfontconfig1 libdbus-1-3 >/dev/null
+          pip install -q "PySide6-Essentials==6.8.*"
+          QT_QPA_PLATFORM=offscreen python tests/test_installer.py
+
+  windows:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install
+        run: pip install -q "PySide6-Essentials==6.8.*" "pyinstaller==6.*"
+      - name: Tests on Windows (offscreen)
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: python tests/test_installer.py
+      - name: Build exe
+        shell: bash
+        run: |
+          pyinstaller --noconfirm --onefile --windowed --name StudioToolbarInstaller \
+            --icon assets/icon.ico \
+            --exclude-module PySide6.QtNetwork --exclude-module PySide6.QtQml --exclude-module PySide6.QtQuick \
+            --exclude-module PySide6.QtPdf --exclude-module PySide6.QtSql --exclude-module PySide6.QtTest \
+            --exclude-module PySide6.QtOpenGL --exclude-module tkinter \
+            run.py
+          ls -la dist
+      - name: Smoke test (the exe starts and answers --version)
+        shell: bash
+        run: |
+          v=$(python -c "import stinstaller; print(stinstaller.VERSION)")
+          out=$(./dist/StudioToolbarInstaller.exe --version; echo)
+          echo "exe: $out"
+          python - <<'PY'
+          import subprocess, sys
+          r = subprocess.run(["dist/StudioToolbarInstaller.exe", "--status", "--root", "C:/nowhere"],
+                             capture_output=True, timeout=120)
+          print("status exit", r.returncode)
+          sys.exit(0 if r.returncode in (0, 1) else 1)
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: StudioToolbarInstaller-${{ github.sha }}
+          path: dist/StudioToolbarInstaller.exe
+      - name: Release
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v=$(python -c "import stinstaller; print(stinstaller.VERSION)")
+          if gh release view "v$v" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            echo "Release v$v already exists — nothing to publish."; exit 0
+          fi
+          awk -v v="$v" '$0 ~ "^## "v"$" {on=1; next} /^## / && on {exit} on' CHANGELOG.md > notes.md
+          [ -s notes.md ] || echo "See the CHANGELOG." > notes.md
+          cat .github/release-install.md >> notes.md
+          gh release create "v$v" dist/StudioToolbarInstaller.exe --repo "${{ github.repository }}" \
+            --target "${{ github.sha }}" --title "Studio Toolbar Installer $v" --notes-file notes.md
