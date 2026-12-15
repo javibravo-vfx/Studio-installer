@@ -1,0 +1,398 @@
+package main
+
+import (
+	"archive/zip"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
+	"testing"
+	"time"
+)
+
+func mkzip(t *testing.T, dir, name, prefix string, files map[string]string) string {
+	t.Helper()
+	p := filepath.Join(dir, "zips", name)
+	os.MkdirAll(filepath.Dir(p), 0o755)
+	f, err := os.Create(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	z := zip.NewWriter(f)
+	keys := make([]string, 0, len(files))
+	for k := range files {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		n := k
+		if prefix != "" {
+			n = prefix + "/" + k
+		}
+		w, _ := z.Create(n)
+		w.Write([]byte(files[k]))
+	}
+	z.Close()
+	f.Close()
+	return p
+}
+
+const msText = "-- StudioToolbar-max_Start.ms\r\n(\r\n    local TOOLBAR_PATH = @\"T:\\.studio-toolbar\\max\\StudioToolbar-max.py\"\r\n" +
+	"    if doesFileExist TOOLBAR_PATH then python.ExecuteFile TOOLBAR_PATH\r\n)\r\n"
+
+func maxFiles(v string, extra map[string]string, drop ...string) map[string]string {
+	f := map[string]string{
+		"StudioToolbar-max.py":               "VERSION = \"" + v + "\"\nprint(\"max\")\n",
+		"startup/StudioToolbar-max_Start.ms": msText,
+		"pipeline/stm_pipeline.py":           "# pipeline " + v + "\n",
+		"tools/STM_SuperAttach.ms":           "-- superattach\n",
+		"maintools/old_tool.py":              "# old\n",
+	}
+	for k, v := range extra {
+		f[k] = v
+	}
+	for _, d := range drop {
+		delete(f, d)
+	}
+	return f
+}
+
+func tree(t *testing.T, d string) map[string]string {
+	out := map[string]string{}
+	filepath.Walk(d, func(p string, info os.FileInfo, err error) error {
+		if err == nil && !info.IsDir() {
+			b, _ := os.ReadFile(p)
+			h := sha256.Sum256(b)
+			rel, _ := filepath.Rel(d, p)
+			out[filepath.ToSlash(rel)] = hex.EncodeToString(h[:])
+		}
+		return nil
+	})
+	return out
+}
+
+func read(p string) string { b, _ := os.ReadFile(p); return string(b) }
+
+func has(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+func TestDrive(t *testing.T) {
+	tmp := t.TempDir()
+	root := filepath.Join(tmp, "T", ".studio-toolbar")
+	os.MkdirAll(root, 0o755)
+	amax := findApp("max")
+	z1 := mkzip(t, tmp, "StudioToolbar-max-2.21.0.zip", "StudioToolbar-max", maxFiles("2.21.0", nil))
+	rep, err := installZip(root, amax, z1, "2.21.0", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dmax := appDir(root, amax)
+	if len(rep.Written) != 5 || rep.Previous != "" || !isFile(filepath.Join(dmax, "StudioToolbar-max.py")) {
+		t.Fatalf("install: %+v", rep)
+	}
+	if in := installedOn(root, amax); in == nil || in.Version != "2.21.0" || !in.Stamped {
+		t.Fatalf("installed: %+v", in)
+	}
+	os.WriteFile(filepath.Join(dmax, "tools", "my_own_script.ms"), []byte("-- mine\n"), 0o644)
+	f, _ := os.OpenFile(filepath.Join(dmax, "pipeline", "stm_pipeline.py"), os.O_APPEND|os.O_WRONLY, 0)
+	f.WriteString("# hand edit\n")
+	f.Close()
+	v1 := tree(t, dmax)
+	z2 := mkzip(t, tmp, "StudioToolbar-max-2.22.0.zip", "StudioToolbar-max",
+		maxFiles("2.22.0", map[string]string{"maintools/new_tool.py": "# new\n"}, "maintools/old_tool.py"))
+	rep, err = installZip(root, amax, z2, "2.22.0", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sort.Strings(rep.Written)
+	if strings.Join(rep.Written, ",") != "StudioToolbar-max.py,maintools/new_tool.py,pipeline/stm_pipeline.py" ||
+		!has(rep.Unchanged, "tools/STM_SuperAttach.ms") || rep.Previous != "2.21.0" {
+		t.Fatalf("update: %+v", rep)
+	}
+	if isFile(filepath.Join(dmax, "maintools", "old_tool.py")) || strings.Join(rep.Removed, ",") != "maintools/old_tool.py" {
+		t.Fatal("stale file not removed")
+	}
+	if read(filepath.Join(dmax, "tools", "my_own_script.ms")) != "-- mine\n" {
+		t.Fatal("user's script touched")
+	}
+	if strings.Contains(read(filepath.Join(dmax, "pipeline", "stm_pipeline.py")), "hand edit") ||
+		!strings.Contains(read(filepath.Join(root, metaDir, "previous", "max", "files", "pipeline", "stm_pipeline.py")), "hand edit") {
+		t.Fatal("edited code: replaced, kept in the backup")
+	}
+	if b := backupInfo(root, amax); b == nil || b.From != "2.21.0" || b.To != "2.22.0" {
+		t.Fatalf("backup: %+v", b)
+	}
+	v, err := rollback(root, amax)
+	if err != nil || v != "2.21.0" {
+		t.Fatal(v, err)
+	}
+	got := tree(t, dmax)
+	if len(got) != len(v1) {
+		t.Fatalf("rollback: %d files, want %d", len(got), len(v1))
+	}
+	for k, h := range v1 {
+		if got[k] != h {
+			t.Fatalf("rollback: %s differs", k)
+		}
+	}
+	if backupInfo(root, amax) != nil {
+		t.Fatal("rollback: one level only")
+	}
+	installZip(root, amax, z2, "2.22.0", nil)
+	rep, _ = installZip(root, amax, z2, "2.22.0", nil)
+	if len(rep.Written) != 0 || len(rep.Removed) != 0 {
+		t.Fatalf("same version again: %+v", rep)
+	}
+	if !strings.Contains(read(filepath.Join(root, metaDir, "install.log")), "max 2.21.0 -> 2.22.0") {
+		t.Fatal("log")
+	}
+
+	// shared: edited presets kept, HDRIs untouched, top folder of a branch zip
+	ash := findApp("shared")
+	sh1 := map[string]string{"python/studio_lookdev/core.py": "# core 1\n", "lookdev/presets/turntable_default.json": "{\"a\": 1}\n",
+		"lookdev/presets/turntable_cw.json": "{\"cw\": 1}\n", "README.md": "shared\n"}
+	if _, err := installZip(root, ash, mkzip(t, tmp, "s1.zip", "StudioToolbar-shared-0123abc", sh1), "0123abc", nil); err != nil {
+		t.Fatal(err)
+	}
+	dsh := appDir(root, ash)
+	if !isFile(filepath.Join(dsh, "python", "studio_lookdev", "core.py")) {
+		t.Fatal("shared: top folder")
+	}
+	os.MkdirAll(filepath.Join(dsh, "lookdev", "hdri"), 0o755)
+	os.WriteFile(filepath.Join(dsh, "lookdev", "hdri", "studio.exr"), []byte("EXR"), 0o644)
+	os.WriteFile(filepath.Join(dsh, "lookdev", "presets", "turntable_default.json"), []byte("{\"mine\": 1}\n"), 0o644)
+	sh2 := map[string]string{}
+	for k, v := range sh1 {
+		sh2[k] = v
+	}
+	sh2["python/studio_lookdev/core.py"] = "# core 2\n"
+	sh2["lookdev/presets/turntable_default.json"] = "{\"a\": 2}\n"
+	sh2["lookdev/presets/turntable_cw.json"] = "{\"cw\": 2}\n"
+	rep, err = installZip(root, ash, mkzip(t, tmp, "s2.zip", "StudioToolbar-shared-4567def", sh2), "4567def", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if read(filepath.Join(dsh, "lookdev", "presets", "turntable_default.json")) != "{\"mine\": 1}\n" || !has(rep.Kept, "lookdev/presets/turntable_default.json") {
+		t.Fatalf("shared: edited preset kept %+v", rep.Kept)
+	}
+	if read(filepath.Join(dsh, "lookdev", "presets", "turntable_cw.json")) != "{\"cw\": 2}\n" || read(filepath.Join(dsh, "python", "studio_lookdev", "core.py")) != "# core 2\n" {
+		t.Fatal("shared: untouched preset / code updated")
+	}
+	if read(filepath.Join(dsh, "lookdev", "hdri", "studio.exr")) != "EXR" {
+		t.Fatal("shared: HDRI touched")
+	}
+	sh2["lookdev/presets/turntable_default.json"] = "{\"a\": 3}\n"
+	rep, _ = installZip(root, ash, mkzip(t, tmp, "s3.zip", "x", sh2), "89abcde", nil)
+	if !has(rep.Kept, "lookdev/presets/turntable_default.json") {
+		t.Fatal("shared: kept again")
+	}
+
+	// unsafe zip, lock
+	if _, err := installZip(root, amax, mkzip(t, tmp, "bad.zip", "", map[string]string{"../evil.py": "x"}), "6.6.6", nil); err == nil {
+		t.Fatal("unsafe path accepted")
+	}
+	lockp := filepath.Join(root, metaDir, "lock")
+	os.WriteFile(lockp, []byte("ana@PC-07"), 0o644)
+	if _, err := installZip(root, amax, z2, "2.22.0", nil); err == nil || !strings.Contains(err.Error(), "ana@PC-07") {
+		t.Fatalf("lock: %v", err)
+	}
+	old := time.Now().Add(-time.Hour)
+	os.Chtimes(lockp, old, old)
+	if _, err := installZip(root, amax, z2, "2.22.0", nil); err != nil || isFile(lockp) {
+		t.Fatalf("stale lock: %v", err)
+	}
+	// no stamp → VERSION
+	os.MkdirAll(filepath.Join(root, "nuke", "python"), 0o755)
+	os.WriteFile(filepath.Join(root, "nuke", "python", "studiotoolbar_nuke.py"), []byte("VERSION = \"0.7.2\"\n"), 0o644)
+	if in := installedOn(root, findApp("nuke")); in == nil || in.Version != "0.7.2" || in.Stamped {
+		t.Fatalf("no stamp: %+v", in)
+	}
+}
+
+func TestNamesAndVersions(t *testing.T) {
+	for _, c := range []struct{ in, k, v string }{
+		{`C:\dl\StudioToolbar-max-2.22.0.zip`, "max", "2.22.0"},
+		{"StudioToolbar-shared-main (1).zip", "shared", "main"},
+		{"StudioToolbar-blender-0.4.0.zip", "blender", "0.4.0"},
+	} {
+		if k, v, ok := identifyZip(c.in); !ok || k != c.k || v != c.v {
+			t.Errorf("identify %s: %s %s", c.in, k, v)
+		}
+	}
+	if _, _, ok := identifyZip("photos.zip"); ok {
+		t.Error("photos.zip")
+	}
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{{"2.22.0", "2.21.9", true}, {"2.9.0", "2.10.0", false}, {"0.10.0", "0.9.0", true}, {"4567def", "0123abc", true},
+		{"abc1234", "abc1234", false}, {"1.0.0", "", true}, {"1.0.0", "1.0.0b1", true}, {"1.0.0b1", "1.0.0", false}, {"2.22.0", "2.22.0", false}} {
+		if isNewer(c.a, c.b) != c.want {
+			t.Errorf("isNewer(%s, %s) != %v", c.a, c.b, c.want)
+		}
+	}
+	if !strings.Contains(plainNotesPortable("## 1.0\n- **Bold** `code`\n  - sub"), "•  Bold code") {
+		t.Error("notes")
+	}
+}
+
+func touch(t *testing.T, data string, parts ...string) string {
+	p := filepath.Join(parts...)
+	os.MkdirAll(filepath.Dir(p), 0o755)
+	os.WriteFile(p, []byte(data), 0o755)
+	return p
+}
+
+func TestThisPC(t *testing.T) {
+	tmp := t.TempDir()
+	root := filepath.Join(tmp, "T", ".studio-toolbar")
+	pc := filepath.Join(tmp, "pc")
+	env := Env{Home: filepath.Join(pc, "home"), Documents: filepath.Join(pc, "Documents"),
+		LocalAppData: filepath.Join(pc, "LocalAppData"), AppData: filepath.Join(pc, "AppData"),
+		ProgramFiles: []string{filepath.Join(pc, "Program Files")}}
+	pf := env.ProgramFiles[0]
+	for _, y := range []string{"2025", "2026", "2022"} {
+		touch(t, "", pf, "Autodesk", "3ds Max "+y, "3dsmax.exe")
+	}
+	os.MkdirAll(filepath.Join(env.LocalAppData, "Autodesk", "3dsMax", "2026 - 64bit", "ENU", "scripts"), 0o755)
+	touch(t, "", pf, "Nuke17.0v2", "Nuke17.0.exe")
+	touch(t, "", pf, "Autodesk", "Maya2025", "bin", "maya.exe")
+	touch(t, "", pf, "Autodesk", "Maya2026", "bin", "maya.exe")
+	os.MkdirAll(filepath.Join(env.Documents, "maya", "2025", "prefs", "shelves"), 0o755)
+	touch(t, "", pf, "Side Effects Software", "Houdini 21.0.440", "bin", "houdini.exe")
+	os.MkdirAll(filepath.Join(env.Documents, "houdini21.0"), 0o755)
+
+	for _, c := range []struct {
+		key, pre string
+		files    map[string]string
+	}{
+		{"max", "StudioToolbar-max", maxFiles("2.22.0", nil)},
+		{"nuke", "StudioToolbar-nuke", map[string]string{"menu.py": "#", "python/studiotoolbar_nuke.py": "VERSION = \"0.7.2\"\n"}},
+		{"maya", "StudioToolbar-maya", map[string]string{"modules/StudioToolbar.mod": "+ StudioToolbar 0.1.0 T:/.studio-toolbar/maya\n",
+			"scripts/studiotoolbar_maya.py": "VERSION = \"0.2.0\"\n"}},
+		{"houdini", "StudioToolbar-houdini", map[string]string{"packages/StudioToolbar.json": "{\"env\": [{\"STUDIOTOOLBAR_HOUDINI\": \"T:/.studio-toolbar/houdini\"}], \"path\": \"$STUDIOTOOLBAR_HOUDINI\"}",
+			"scripts/python/studiotoolbar_houdini.py": "VERSION = \"0.5.0\"\n"}},
+		{"blender", "", map[string]string{"blender_manifest.toml": "id = \"studio_toolbar\"\nversion = \"0.4.0\"\n", "__init__.py": "VERSION = \"0.4.0\"\n"}},
+	} {
+		if _, err := installZip(root, findApp(c.key), mkzip(t, tmp, c.key+".zip", c.pre, c.files), "x", nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !isFile(filepath.Join(root, "blender", "studio_toolbar", "blender_manifest.toml")) {
+		t.Fatal("blender folder")
+	}
+
+	mx := maxTargets(env, root)
+	if len(mx) != 2 || mx[0].Label != "2025" || mx[1].Label != "2026" || mx[0].State != "missing" {
+		t.Fatalf("max targets %+v", mx)
+	}
+	if done, err := localInstall(root, "max", env); err != nil || len(done) != 2 {
+		t.Fatal(done, err)
+	}
+	ms := read(mx[1].Path)
+	if !strings.HasPrefix(ms, msMark) || !strings.Contains(ms, `@"`+filepath.Join(root, "max", "StudioToolbar-max.py")+`"`) {
+		t.Fatalf("max script: %s", ms)
+	}
+	for _, x := range maxTargets(env, root) {
+		if x.State != "installed" {
+			t.Fatalf("max: %+v", x)
+		}
+	}
+	for _, x := range maxTargets(env, filepath.Join(tmp, "other")) {
+		if x.State != "other root" {
+			t.Fatalf("max other root: %+v", x)
+		}
+	}
+
+	init := touch(t, "import os\nnuke.pluginAddPath('C:/mine')\n", env.Home, ".nuke", "init.py")
+	localInstall(root, "nuke", env)
+	localInstall(root, "nuke", env)
+	if txt := read(init); strings.Count(txt, markBegin) != 1 || !strings.Contains(txt, "C:/mine") || !strings.Contains(txt, fwd(appDir(root, findApp("nuke")))) {
+		t.Fatalf("nuke: %s", txt)
+	}
+	if tg := nukeTargets(env, root); len(tg) != 1 || tg[0].Label != "17.0" || tg[0].State != "installed" {
+		t.Fatalf("nuke targets %+v", tg)
+	}
+	localUninstall(root, "nuke", env)
+	if read(init) != "import os\nnuke.pluginAddPath('C:/mine')\n" {
+		t.Fatalf("nuke uninstall: %q", read(init))
+	}
+	os.WriteFile(init, []byte("nuke.pluginAddPath('T:/.studio-toolbar/nuke')\n"), 0o644)
+	if d, _ := localInstall(root, "nuke", env); !strings.Contains(d[0].Msg, "by hand") || strings.Contains(read(init), markBegin) {
+		t.Fatal("nuke by hand")
+	}
+	os.Remove(init)
+
+	done, err := localInstall(root, "maya", env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mod := read(filepath.Join(env.Documents, "maya", "modules", "StudioToolbar.mod"))
+	if !strings.HasSuffix(strings.TrimSpace(mod), fwd(appDir(root, findApp("maya")))) {
+		t.Fatalf("maya mod: %s", mod)
+	}
+	shelf := filepath.Join(env.Documents, "maya", "2025", "prefs", "shelves", mayaShelf)
+	firstRun := false
+	for _, d := range done {
+		if d.Label == "2026 shelf" && strings.Contains(d.Msg, "open Maya 2026 once") {
+			firstRun = true
+		}
+	}
+	if !isFile(shelf) || isDir(filepath.Join(env.Documents, "maya", "2026")) || !firstRun || !strings.Contains(read(shelf), "studiotoolbar_maya.show()") {
+		t.Fatalf("maya shelf %+v", done)
+	}
+
+	localInstall(root, "houdini", env)
+	var pk houPkg
+	json.Unmarshal([]byte(read(houdiniJSON(env, "21.0"))), &pk)
+	if pk.Env[0]["STUDIOTOOLBAR_HOUDINI"] != fwd(appDir(root, findApp("houdini"))) || pk.Path != "$STUDIOTOOLBAR_HOUDINI" {
+		t.Fatalf("houdini %+v", pk)
+	}
+
+	if runtime.GOOS != "windows" {
+		calls := filepath.Join(tmp, "blender_calls.txt")
+		touch(t, "#!/bin/sh\nmode=\"\"; for a in \"$@\"; do if [ \"$prev\" = \"--\" ]; then mode=$a; fi; prev=$a; done\n"+
+			"echo \"$mode $(eval echo \\${$#})\" >> "+calls+"\necho 'Blender 4.5 (fake)'\n"+
+			"if [ \"$mode\" = remove ]; then e=false; else e=true; fi\necho \"STINSTALLER {\\\"ok\\\": true, \\\"enabled\\\": $e}\"\n",
+			pf, "Blender Foundation", "Blender 4.5", "blender.exe")
+		touch(t, "", pf, "Blender Foundation", "Blender 4.1", "blender.exe")
+		if tg := blenderTargets(env, root, false); len(tg) != 1 || tg[0].Label != "4.5" {
+			t.Fatalf("blender targets %+v", tg)
+		}
+		d, err := localInstall(root, "blender", env)
+		if err != nil || len(d) != 1 || d[0].Msg != "extension enabled" {
+			t.Fatal(d, err)
+		}
+		if got := strings.TrimSpace(read(calls)); got != "install "+filepath.Join(root, "blender") {
+			t.Fatalf("blender call: %q", got)
+		}
+		if tg := blenderTargets(env, root, true); tg[0].State != "installed" {
+			t.Fatalf("blender check %+v", tg)
+		}
+	}
+
+	for _, d := range []string{"max", "maya", "houdini"} {
+		localUninstall(root, d, env)
+	}
+	for _, x := range localTargets(root, env, []string{"max", "maya", "houdini"}, false) {
+		if x.State == "installed" {
+			t.Fatalf("uninstall left %+v", x)
+		}
+	}
+	if !isDir(filepath.Join(env.Documents, "maya", "2025", "prefs", "shelves")) {
+		t.Fatal("maya prefs removed")
+	}
+	if _, err := localInstall(filepath.Join(tmp, "empty"), "max", env); err == nil || !strings.Contains(err.Error(), "install it there first") {
+		t.Fatalf("empty drive: %v", err)
+	}
+}
