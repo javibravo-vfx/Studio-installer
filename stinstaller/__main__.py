@@ -104,6 +104,11 @@ def main(argv=None):
     p.add_argument("--root")
     p.add_argument("--apps")
     p.add_argument("--after-update", help=argparse.SUPPRESS)
+    for s in (sys.stdout, sys.stderr):
+        try:
+            s.reconfigure(encoding="utf-8", errors="replace")    # cp1252 consoles
+        except (AttributeError, ValueError):
+            pass
     args = p.parse_args(argv)
     if args.after_update:
         selfupdate.cleanup(args.after_update)

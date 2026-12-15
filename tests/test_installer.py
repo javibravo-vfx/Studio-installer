@@ -22,6 +22,11 @@ SHOTS = sys.argv[1] if len(sys.argv) > 1 else None
 from stinstaller import apps, local, network  # noqa: E402
 
 fails = []
+for _s in (sys.stdout, sys.stderr):
+    try:
+        _s.reconfigure(encoding="utf-8", errors="replace")      # Windows consoles are cp1252
+    except (AttributeError, ValueError):
+        pass
 
 
 def check(name, cond, info=""):
