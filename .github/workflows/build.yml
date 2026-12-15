@@ -70,7 +70,7 @@ jobs:
           if (-not (Test-Path "$env:RUNNER_TEMP\demo\.studio-toolbar\max\StudioToolbar-max.py")) { throw "max not installed" }
           Get-Content "$env:RUNNER_TEMP\demo\.studio-toolbar\.stinstaller\install.log" | Out-Host
       - name: Screenshot of the window
-        shell: pwsh
+        shell: powershell
         run: ./scripts/capture.ps1 -Exe "dist\StudioToolbarInstaller.exe" -Root "$env:RUNNER_TEMP\demo\.studio-toolbar" -Out "shots\window.png"
       - uses: actions/upload-artifact@v4
         with:
