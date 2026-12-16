@@ -89,9 +89,11 @@ jobs:
           & $exe --status --root "$env:RUNNER_TEMP\demo\.studio-toolbar" --apps-root $apps | Out-Host
           if (-not (Test-Path "$env:RUNNER_TEMP\demo\.studio-toolbar\max\StudioToolbar-max.py")) { throw "max not installed" }
           Get-Content "$env:RUNNER_TEMP\demo\.studio-toolbar\.stinstaller\install.log" | Out-Host
-      - name: Locate dialog doesn't crash (repaint + GC while open)
+      - name: Dialogs don't crash (Locate, folder; repaint + GC while open)
         shell: powershell
-        run: ./scripts/dialog_test.ps1 -Exe "dist\StudioInstaller.exe" -Root "$env:RUNNER_TEMP\demo\.studio-toolbar" -AppsRoot "$env:RUNNER_TEMP\apps" -Out ".github\ci\locate-dialog.png"
+        run: |
+          ./scripts/dialog_test.ps1 -Exe "dist\StudioInstaller.exe" -Root "$env:RUNNER_TEMP\demo\.studio-toolbar" -AppsRoot "$env:RUNNER_TEMP\apps" -Out ".github\ci\locate-dialog.png"
+          ./scripts/dialog_test.ps1 -Exe "dist\StudioInstaller.exe" -Root "$env:RUNNER_TEMP\demo\.studio-toolbar" -AppsRoot "$env:RUNNER_TEMP\apps" -Out ".github\ci\folder-dialog.png" -Act "repaint-during-folder" -Title "Apps folder on this PC"
       - name: Screenshot of the window
         shell: powershell
         run: |
@@ -102,7 +104,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/screenshot.png docs/screenshot-app.png .github/ci/locate-dialog.png
+          git add docs/screenshot.png docs/screenshot-app.png .github/ci/locate-dialog.png .github/ci/folder-dialog.png
           git diff --cached --quiet && exit 0
           git commit -m "docs: screenshot of the real window [skip ci]"
           git pull --rebase origin "${GITHUB_REF_NAME}"

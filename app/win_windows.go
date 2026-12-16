@@ -3,6 +3,7 @@ package main
 // Win32 / GDI helpers, in the style of Photo Lite Fast (no dependencies).
 
 import (
+	"path/filepath"
 	"runtime"
 	"strings"
 	"syscall"
@@ -284,7 +285,12 @@ type browseInfo struct {
 	Image                       int32
 }
 
-func pickFolder(h uintptr, title string) string {
+// pickFolder: the modern Explorer dialog (IFileOpenDialog, folders), like the Open dialog of
+// Locate…; the old tree dialog only if COM can't give it.
+func pickFolder(h uintptr, title, start string) string {
+	if p, ok := pickFolderModern(h, title, start); ok {
+		return p
+	}
 	call(ole, "CoInitializeEx", 0, 2)
 	buf := make([]uint16, 260)
 	t := wstr(title)
@@ -301,6 +307,72 @@ func pickFolder(h uintptr, title string) string {
 	call(shell, "SHGetPathFromIDListEx", pidl, uintptr(unsafe.Pointer(&out[0])), 32768, 0)
 	call(ole, "CoTaskMemFree", pidl)
 	return syscall.UTF16ToString(out)
+}
+
+type guid struct {
+	a    uint32
+	b, c uint16
+	d    [8]byte
+}
+
+var (
+	clsidFileOpenDialog = &guid{0xDC1C5A9C, 0xE88A, 0x4DDE, [8]byte{0xA5, 0xA1, 0x60, 0xF8, 0x2A, 0x20, 0xAE, 0xF7}}
+	iidFileOpenDialog   = &guid{0xD57C7288, 0xD4AD, 0x4768, [8]byte{0xBE, 0x02, 0x9D, 0x96, 0x95, 0x32, 0xD9, 0x60}}
+	iidShellItem        = &guid{0x43826D1E, 0xE718, 0x42EE, [8]byte{0xBC, 0x55, 0xA1, 0xE2, 0x61, 0xC3, 0x7B, 0xFE}}
+)
+
+// comCall: method n of a COM object's vtable.
+func comCall(obj uintptr, n int, args ...uintptr) uintptr {
+	vtbl := *(*uintptr)(unsafe.Pointer(obj))
+	fn := *(*uintptr)(unsafe.Pointer(vtbl + uintptr(n)*unsafe.Sizeof(uintptr(0))))
+	r, _, _ := syscall.SyscallN(fn, append([]uintptr{obj}, args...)...)
+	return r
+}
+
+// pickFolderModern: ok=false when the dialog isn't available (then the old one is used);
+// ok=true with "" when the user cancelled.
+func pickFolderModern(h uintptr, title, start string) (string, bool) {
+	call(ole, "CoInitializeEx", 0, 2) // apartment-threaded, on the window thread
+	var dlg uintptr
+	if r := call(ole, "CoCreateInstance", uintptr(unsafe.Pointer(clsidFileOpenDialog)), 0, 1|4,
+		uintptr(unsafe.Pointer(iidFileOpenDialog)), uintptr(unsafe.Pointer(&dlg))); r != 0 || dlg == 0 {
+		return "", false
+	}
+	defer comCall(dlg, 2) // Release
+	var opts uint32
+	comCall(dlg, 10, uintptr(unsafe.Pointer(&opts))) // GetOptions
+	comCall(dlg, 9, uintptr(opts|0x20|0x40|0x800))   // SetOptions: PICKFOLDERS | FORCEFILESYSTEM | PATHMUSTEXIST
+	t := wstr(title)
+	dlgPin = []any{t}
+	comCall(dlg, 17, uintptr(unsafe.Pointer(&t[0]))) // SetTitle
+	for d := start; d != "" && d != filepath.Dir(d); d = filepath.Dir(d) {
+		if isDir(d) {
+			w := wstr(d)
+			var item uintptr
+			if call(shell, "SHCreateItemFromParsingName", uintptr(unsafe.Pointer(&w[0])), 0,
+				uintptr(unsafe.Pointer(iidShellItem)), uintptr(unsafe.Pointer(&item))) == 0 && item != 0 {
+				comCall(dlg, 12, item) // SetFolder
+				comCall(item, 2)
+			}
+			break
+		}
+	}
+	hr := comCall(dlg, 3, h) // Show
+	runtime.KeepAlive(t)
+	if hr != 0 {
+		return "", true // cancelled
+	}
+	var item uintptr
+	if comCall(dlg, 20, uintptr(unsafe.Pointer(&item))) != 0 || item == 0 { // GetResult
+		return "", true
+	}
+	defer comCall(item, 2)
+	var p *uint16
+	if comCall(item, 5, 0x80058000, uintptr(unsafe.Pointer(&p))) != 0 || p == nil { // GetDisplayName(FILESYSPATH)
+		return "", true
+	}
+	defer call(ole, "CoTaskMemFree", uintptr(unsafe.Pointer(p)))
+	return syscall.UTF16ToString((*[32768]uint16)(unsafe.Pointer(p))[:]), true
 }
 
 type openFileName struct {
@@ -407,3 +479,5 @@ func popupMenu(h uintptr, x, y int, items []string) int {
 func openURL(url string) {
 	call(shell, "ShellExecuteW", 0, u("open"), u(url), 0, 0, 1)
 }
+
+func runtimeKeep(v any) { runtime.KeepAlive(v) }

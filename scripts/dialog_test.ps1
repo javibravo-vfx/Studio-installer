@@ -1,6 +1,6 @@
 # Locate... must not crash: opens the Open dialog from the app while it repaints and the GC runs
 # hard (STINSTALLER_TEST_ACT), takes a screenshot, closes the dialog and checks the app is alive.
-param([string]$Exe, [string]$Root, [string]$AppsRoot, [string]$Out)
+param([string]$Exe, [string]$Root, [string]$AppsRoot, [string]$Out, [string]$Act = "repaint-during-dialog", [string]$Title = "Where is 3D Lite Fast")
 Add-Type -ReferencedAssemblies System.Drawing, System.Windows.Forms @"
 using System; using System.Drawing; using System.Runtime.InteropServices; using System.Text;
 public static class Dlg {
@@ -24,11 +24,11 @@ public static class Dlg {
   }
 }
 "@
-$env:STINSTALLER_TEST_ACT = "repaint-during-dialog"
+$env:STINSTALLER_TEST_ACT = $Act
 $p = Start-Process -FilePath $Exe -ArgumentList @("--root", $Root, "--apps-root", $AppsRoot, "--select", "3dlitefast") -PassThru
 $dlg = [IntPtr]::Zero
-for ($i = 0; $i -lt 40 -and $dlg -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 500; $dlg = [Dlg]::Find("Where is 3D Lite Fast") }
-if ($dlg -eq [IntPtr]::Zero) { throw "the Locate dialog didn't open (exited: $($p.HasExited))" }
+for ($i = 0; $i -lt 40 -and $dlg -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 500; $dlg = [Dlg]::Find($Title) }
+if ($dlg -eq [IntPtr]::Zero) { throw "the dialog '$Title' didn't open (exited: $($p.HasExited))" }
 Start-Sleep -Seconds 6          # repainting + GC while the dialog is open
 New-Item -ItemType Directory -Force -Path (Split-Path $Out) | Out-Null
 [Dlg]::Screen($Out)
@@ -37,4 +37,4 @@ if ($p.HasExited) { throw "Studio Installer crashed with the dialog open (exit c
 Start-Sleep -Seconds 4
 if ($p.HasExited) { throw "Studio Installer crashed after the dialog closed (exit code $($p.ExitCode))" }
 Stop-Process -Id $p.Id -Force
-Write-Host "Locate dialog: opened, repainted, closed - app alive"
+Write-Host "Dialog '$Title': opened, repainted, closed - app alive"
