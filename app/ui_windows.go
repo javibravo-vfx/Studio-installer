@@ -850,29 +850,34 @@ func paint(dc uintptr, w, h int) {
 	}
 
 	// list: the studio toolbars (on the drive), then the apps (on this PC)
-	headH, rowH := S(32), S(40)
+	rowH := S(40)
 	cols := []int{S(18), S(48), leftW * 36 / 100, leftW * 53 / 100, leftW * 72 / 100}
 	ry := y
-	group := func(labels []string, extra, extraAct, extraTip string, extraCol uintptr) {
-		fill(dc, R(0, ry, leftW, headH), cBg)
+	// group header: the group's name and where it lives (click to change), then the column labels
+	group := func(title, path, pathAct, pathTip string, pathCol uintptr, labels []string) {
+		th, lh := S(30), S(22)
+		fill(dc, R(0, ry, leftW, th+lh), cBg)
+		tw := textWidth(dc, title, fontBold)
+		text(dc, R(cols[1], ry+S(4), tw+S(4), th), title, cFg, fontBold, dtLeft)
+		px := cols[1] + tw + S(14)
+		pw := imin(textWidth(dc, path, fontSmall)+S(6), leftW-px-S(14))
+		pr := R(px, ry+S(4), pw, th)
+		addHit(pr, pathAct, pathTip, !ui.busy)
+		c := pathCol
+		if ui.hover == pathAct {
+			c = cAccent
+		}
+		text(dc, pr, path, c, fontSmall, dtLeft|dtPathEll)
+		if ui.hover == pathAct {
+			fill(dc, R(px, ry+th-S(5), pw-S(6), 1), cAccent)
+		}
 		for i, t := range labels {
-			x := cols[i+1]
-			text(dc, R(x, ry+S(2), cols[imin(i+2, 4)]-x+S(80), headH), t, cDim, fontHead, dtLeft)
-		}
-		if extra != "" {
-			ew := imin(textWidth(dc, extra, fontSmall)+S(8), leftW-cols[2]-S(16))
-			er := R(leftW-S(14)-ew, ry+S(2), ew, headH-S(2))
-			c := extraCol
-			if extraAct != "" {
-				addHit(er, extraAct, extraTip, !ui.busy)
-				if ui.hover == extraAct {
-					c = cAccent
-				}
+			if t != "" {
+				text(dc, R(cols[i+2], ry+th, cols[imin(i+3, 4)]-cols[i+2]+S(60), lh), t, cDim, fontHead, dtLeft)
 			}
-			text(dc, er, extra, c, fontSmall, dtRight|dtPathEll)
 		}
-		fill(dc, R(0, ry+headH-1, leftW, 1), cLine2)
-		ry += headH
+		fill(dc, R(0, ry+th+lh-1, leftW, 1), cLine2)
+		ry += th + lh
 	}
 	for i, r := range ui.rows {
 		if i == 0 {
@@ -880,12 +885,14 @@ func paint(dc uintptr, w, h int) {
 			if !isDir(ui.root) {
 				dc2 = cErr
 			}
-			group([]string{"STUDIO TOOLBARS", "ON THE DRIVE", "GITHUB", "THIS PC"}, ui.root, "root",
-				"The studio drive: the toolbars live here for everyone (every PC reads them from here) — click to pick another folder", dc2)
+			group("Studio Toolbars", ui.root, "root",
+				"The studio drive: the toolbars live here for everyone (every PC reads them from here) — click to pick another folder",
+				dc2, []string{"ON THE DRIVE", "GITHUB", "THIS PC"})
 		} else if r.app.PC && !ui.rows[i-1].app.PC {
-			ry += S(6)
-			group([]string{"APPS", "ON THIS PC", "GITHUB", ""}, ui.appsRoot, "approot",
-				"Where new apps are installed on this PC — click to pick another folder. An app you already have elsewhere: select it and Locate…", cMuted)
+			ry += S(10)
+			group("Apps", ui.appsRoot, "approot",
+				"Where new apps are installed on this PC — click to pick another folder. An app you already have elsewhere: select it and Locate…",
+				cMuted, []string{"ON THIS PC", "GITHUB", ""})
 		}
 		rr := R(0, ry, leftW, rowH)
 		if i == ui.sel {
@@ -1202,7 +1209,7 @@ func wndProc(h, m, w, l uintptr) uintptr {
 		return 0
 	case 0x0024: // WM_GETMINMAXINFO
 		mm := (*minMaxInfo)(unsafe.Pointer(l))
-		mm.MinTrack = point{int32(S(900)), int32(S(660))}
+		mm.MinTrack = point{int32(S(900)), int32(S(700))}
 		return 0
 	case 0x02E0: // WM_DPICHANGED
 		dpi = int(w & 0xFFFF)
@@ -1324,10 +1331,10 @@ func runUI() {
 	}
 	ui.sel = 1
 	ui.hwnd = call(user, "CreateWindowExW", 0, u("StudioInstaller"), u("Studio Installer"),
-		0x00CF0000, 0x80000000, 0x80000000, n(S(1140)), n(S(740)), 0, 0, inst, 0)
+		0x00CF0000, 0x80000000, 0x80000000, n(S(1140)), n(S(760)), 0, 0, inst, 0)
 	if d := call(user, "GetDpiForWindow", ui.hwnd); d != 0 && int(d) != dpi {
 		dpi = int(d)
-		call(user, "SetWindowPos", ui.hwnd, 0, 0, 0, n(S(1140)), n(S(740)), 0x16)
+		call(user, "SetWindowPos", ui.hwnd, 0, 0, 0, n(S(1140)), n(S(760)), 0x16)
 	}
 	makeFonts()
 	dark := int32(1)
