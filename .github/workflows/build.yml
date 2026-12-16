@@ -120,5 +120,5 @@ jobs:
           awk -v v="$v" '$0 ~ "^## "v"$" {on=1; next} /^## / && on {exit} on' CHANGELOG.md > notes.md
           [ -s notes.md ] || echo "See the CHANGELOG." > notes.md
           cat .github/release-install.md >> notes.md
-          gh release create "v$v" "dist/StudioInstaller_${v}_Windows_x64_Portable.zip" dist/StudioInstaller.exe --repo "${{ github.repository }}" \
+          gh release create "v$v" "dist/StudioInstaller_${v}_Windows_x64_Portable.zip" --repo "${{ github.repository }}" \
             --target "${{ github.sha }}" --title "Studio Installer $v" --notes-file notes.md

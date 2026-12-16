@@ -488,3 +488,17 @@ func TestLocatedApp(t *testing.T) {
 		t.Fatal("back to the apps folder")
 	}
 }
+
+func TestSelfUpdateZip(t *testing.T) {
+	tmp := t.TempDir()
+	z := mkzip(t, tmp, "StudioInstaller_9.9.9_Windows_x64_Portable.zip", "StudioInstaller",
+		map[string]string{"StudioInstaller.exe": "new exe", "README.txt": "r"})
+	p, err := exeFromZip(z)
+	if err != nil || read(p) != "new exe" {
+		t.Fatal(p, err)
+	}
+	os.Remove(p)
+	if _, err := exeFromZip(mkzip(t, tmp, "x.zip", "", map[string]string{"a.txt": "a"})); err == nil {
+		t.Fatal("zip without the exe")
+	}
+}
