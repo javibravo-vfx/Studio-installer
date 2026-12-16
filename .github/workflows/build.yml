@@ -85,7 +85,8 @@ jobs:
           Get-Content "$env:RUNNER_TEMP\demo\.studio-toolbar\.stinstaller\install.log" | Out-Host
       - name: Screenshot of the window
         shell: powershell
-        run: ./scripts/capture.ps1 -Exe "dist\StudioInstaller.exe" -Root "$env:RUNNER_TEMP\demo\.studio-toolbar" -AppsRoot "$env:RUNNER_TEMP\apps" -Out "docs\screenshot.png"
+        run: |
+          ./scripts/capture.ps1 -Exe "dist\StudioInstaller.exe" -Root "$env:RUNNER_TEMP\demo\.studio-toolbar" -AppsRoot "$env:RUNNER_TEMP\apps" -Out "docs\screenshot.png"
           ./scripts/capture.ps1 -Exe "dist\StudioInstaller.exe" -Root "$env:RUNNER_TEMP\demo\.studio-toolbar" -AppsRoot "$env:RUNNER_TEMP\apps" -Select 3dlitefast -Out "docs\screenshot-app.png"
       - name: Commit the screenshot (real window, real GitHub data)
         shell: bash
