@@ -1,4 +1,4 @@
-# Locate… must not crash: opens the Open dialog from the app while it repaints and the GC runs
+# Locate... must not crash: opens the Open dialog from the app while it repaints and the GC runs
 # hard (STINSTALLER_TEST_ACT), takes a screenshot, closes the dialog and checks the app is alive.
 param([string]$Exe, [string]$Root, [string]$AppsRoot, [string]$Out)
 Add-Type -ReferencedAssemblies System.Drawing, System.Windows.Forms @"
@@ -37,4 +37,4 @@ if ($p.HasExited) { throw "Studio Installer crashed with the dialog open (exit c
 Start-Sleep -Seconds 4
 if ($p.HasExited) { throw "Studio Installer crashed after the dialog closed (exit code $($p.ExitCode))" }
 Stop-Process -Id $p.Id -Force
-Write-Host "Locate dialog: opened, repainted, closed — app alive"
+Write-Host "Locate dialog: opened, repainted, closed - app alive"
