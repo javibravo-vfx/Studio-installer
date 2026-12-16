@@ -292,13 +292,13 @@ type openFileName struct {
 	Reserved2, FlagsEx                           uint32
 }
 
-// pickZips: several release ZIPs.
-func pickZips(h uintptr, dir string) []string {
+// pickZips: release ZIPs, filtered by pattern first (e.g. VFXExplorer_*_Windows_x64_Portable.zip).
+func pickZips(h uintptr, dir, label, pattern string) []string {
 	buf := make([]uint16, 65536)
-	filter := syscall.StringToUTF16("Studio Toolbar releases (StudioToolbar-*.zip)\x00StudioToolbar-*.zip\x00ZIP (*.zip)\x00*.zip\x00\x00")
+	filter := syscall.StringToUTF16(label + "\x00" + pattern + "\x00ZIP (*.zip)\x00*.zip\x00\x00")
 	o := openFileName{Owner: h, Filter: uintptr(unsafe.Pointer(&filter[0])), File: uintptr(unsafe.Pointer(&buf[0])),
-		MaxFile: uint32(len(buf)), Title: u("Install from ZIP"), InitialDir: u(dir),
-		Flags: 0x200 | 0x80000 | 0x1000 | 0x800 | 0x02000000} // multi, explorer, file must exist, path must exist, no recent
+		MaxFile: uint32(len(buf)), Title: u("Install from a file"), InitialDir: u(dir),
+		Flags: 0x80000 | 0x1000 | 0x800 | 0x02000000} // explorer, file must exist, path must exist, no recent
 	o.Size = uint32(unsafe.Sizeof(o))
 	if call(comdlg, "GetOpenFileNameW", ptr(&o)) == 0 {
 		return nil

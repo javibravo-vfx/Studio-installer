@@ -266,7 +266,7 @@ func checkGitHub() {
 		}
 		switch {
 		case len(res.remotes) == 0:
-			setStatus("Can't reach GitHub from this PC — Install from ZIP works without internet", cErr)
+			setStatus("Can't reach GitHub from this PC — select an app and use Install from a file… with its release ZIP", cErr)
 		case n > 0:
 			setStatus(fmt.Sprintf("%d update%s on GitHub — ticked, click Update%s", n, plural(n), via), cNew)
 		case len(res.errs) > 0:
@@ -432,7 +432,7 @@ func installLocal() {
 		case r.app.PC:
 			if r.inst == nil || newer(r) {
 				if r.remote == nil {
-					setStatus(r.app.Label+": check GitHub first (or Install from ZIP)", cWarn)
+					setStatus(r.app.Label+": check GitHub first (or Install from a file…)", cWarn)
 					return
 				}
 				apps = append(apps, r)
@@ -449,7 +449,7 @@ func installLocal() {
 		for _, r := range missing {
 			names = append(names, r.app.Label)
 			if r.remote == nil {
-				setStatus(strings.Join(names, ", ")+" isn't on the drive yet — Update (or Install from ZIP) first", cWarn)
+				setStatus(strings.Join(names, ", ")+" isn't on the drive yet — Update (or Install from a file…) first", cWarn)
 				return
 			}
 		}
@@ -607,53 +607,46 @@ func doRollback() {
 	})
 }
 
-func installFromZip() {
+// installFromFile: the selected app from a release ZIP downloaded by hand (no internet here).
+func installFromFile() {
+	r := current()
+	if r == nil {
+		return
+	}
+	a := r.app
 	home, _ := os.UserHomeDir()
-	paths := pickZips(ui.hwnd, filepath.Join(home, "Downloads"))
+	pattern := "StudioToolbar-" + a.Key + "-*.zip"
+	if a.Asset != "" {
+		pattern = strings.ReplaceAll(a.Asset, "{v}", "*")
+	}
+	paths := pickZips(ui.hwnd, filepath.Join(home, "Downloads"), a.Label+" release ("+pattern+")", pattern)
 	if len(paths) == 0 {
 		return
 	}
-	type job struct {
-		a    *App
-		p, v string
-	}
-	var jobs []job
-	var unknown []string
-	for _, p := range paths {
-		k, v, ok := identifyZip(p)
-		if !ok || findApp(k) == nil {
-			unknown = append(unknown, filepath.Base(p))
-			continue
+	p := paths[0]
+	k, v, ok := identifyZip(p)
+	if !ok || k != a.Key {
+		other := "not a release ZIP of these apps"
+		if ok && findApp(k) != nil {
+			other = "the " + findApp(k).Label + " one"
 		}
-		if !findApp(k).PC && !ensureRoot() {
-			return
-		}
-		jobs = append(jobs, job{findApp(k), p, v})
+		setStatus(filepath.Base(p)+" is "+other+" — pick a "+pattern, cWarn)
+		return
 	}
-	if len(unknown) > 0 {
-		setStatus("Not a release of these apps: "+strings.Join(unknown, ", "), cWarn)
-	}
-	if len(jobs) == 0 {
+	if !a.PC && !ensureRoot() {
 		return
 	}
 	drive, apps := ui.root, ui.appsRoot
-	background("Installing from ZIP…", func(progress progressFn) (any, error) {
-		var out []updRes
-		for _, j := range jobs {
-			root := rootFor(j.a, drive, apps)
-			if j.a.PC {
-				os.MkdirAll(root, 0o755)
-			}
-			rep, err := installZip(root, j.a, j.p, j.v, progress)
-			if err == nil && j.a.PC {
-				afterAppInstall(root, j.a)
-			}
-			if err != nil {
-				err = fmt.Errorf("%s: %v", filepath.Base(j.p), err)
-			}
-			out = append(out, updRes{j.a, rep, err})
+	background("Installing "+a.Label+" "+v+" from the file…", func(progress progressFn) (any, error) {
+		root := rootFor(a, drive, apps)
+		if a.PC {
+			os.MkdirAll(root, 0o755)
 		}
-		return out, nil
+		rep, err := installZip(root, a, p, v, progress)
+		if err == nil && a.PC {
+			afterAppInstall(root, a)
+		}
+		return []updRes{{a, rep, err}}, nil
 	}, updateDone)
 }
 
@@ -754,7 +747,7 @@ func act(a string) {
 	case a == "rollback":
 		doRollback()
 	case a == "zip":
-		installFromZip()
+		installFromFile()
 	case a == "self":
 		selfUpdate()
 	case a == "repo":
@@ -827,10 +820,6 @@ func paint(dc uintptr, w, h int) {
 	text(dc, R(S(58)+tw, S(2), S(60), top), "v"+Version, cDim, fontSmall, dtLeft)
 	bx := w - S(16) - S(118)
 	button(dc, R(bx, S(10), S(118), S(32)), "check", "Check GitHub", "Looks for new versions (also done when the window opens)", !ui.busy, false)
-	zw := textWidth(dc, "Install from ZIP…", fontUI) + S(32)
-	bx -= zw + S(8)
-	button(dc, R(bx, S(10), zw, S(32)), "zip", "Install from ZIP…",
-		"No internet here? Download the release ZIPs on another machine (StudioToolbar-max-2.22.0.zip…) and install them from here", !ui.busy, false)
 
 	y := top
 	if ui.self != nil {
@@ -844,7 +833,7 @@ func paint(dc uintptr, w, h int) {
 
 	statusH, actH := S(30), S(60)
 	bottom := h - statusH - actH
-	leftW := imax(S(520), w*57/100)
+	leftW := imax(S(560), w*64/100)
 	if w-leftW < S(300) {
 		leftW = w - S(300)
 	}
@@ -1046,27 +1035,40 @@ func paintDetails(dc uintptr, r *row, box rect) {
 	for _, l := range lines {
 		y += textWrap(dc, R(x, y, w, S(400)), l, cMuted, fontUI, true) + S(3)
 	}
+	// actions of this app
+	y += S(10)
+	bx := x
+	btn := func(act, label, tip string, en, prim bool) {
+		bw := textWidth(dc, label, fontUI) + S(24)
+		if bx > x && bx+bw > x+w {
+			bx, y = x, y+S(34)
+		}
+		button(dc, R(bx, y, bw, S(28)), act, label, tip, en, prim)
+		bx += bw + S(6)
+	}
+	if r.app.PC {
+		if r.inst != nil {
+			btn("open", "Open", "Starts "+r.app.Exe, true, false)
+		}
+		btn("locate", "Locate…", "Already have "+r.app.Label+" somewhere on this PC? Pick its "+r.app.Exe+" — from then on it is updated there", !ui.busy, false)
+		if appPaths[r.app.Key] != "" {
+			btn("unlocate", "Use the apps folder", "Forget the located folder: "+r.app.Label+" goes back to "+filepath.Join(ui.appsRoot, r.app.Folder), !ui.busy, false)
+		}
+	}
+	offline := r.rerr != ""
+	btn("zip", "Install from a file…", "No internet here? Download the "+r.app.Label+" release ZIP on another machine and install it from the file", !ui.busy, offline)
+	y += S(28)
+	if offline {
+		y += S(6)
+		y += textWrap(dc, R(x, y, w, S(200)), "Can't reach GitHub from this PC — download the ZIP of the release on another machine and use Install from a file…", cWarn, fontSmall, true)
+	}
 	y += S(14)
 	y = section(dc, x, y, w, "THIS PC")
 	if r.app.PC {
-		bx := x
-		if r.inst != nil {
-			ow := textWidth(dc, "Open "+r.app.Label, fontUI) + S(28)
-			button(dc, R(bx, y, ow, S(28)), "open", "Open "+r.app.Label, "Starts "+r.app.Exe, true, false)
-			bx += ow + S(8)
-		}
-		lw := textWidth(dc, "Locate…", fontUI) + S(28)
-		button(dc, R(bx, y, lw, S(28)), "locate", "Locate…", "Already have "+r.app.Label+" somewhere on this PC? Pick its "+r.app.Exe+" — from then on it is updated there", !ui.busy, false)
-		bx += lw + S(8)
-		if appPaths[r.app.Key] != "" {
-			uw := textWidth(dc, "Use the apps folder", fontUI) + S(28)
-			button(dc, R(bx, y, uw, S(28)), "unlocate", "Use the apps folder", "Forget the located folder: "+r.app.Label+" goes back to "+appDir(ui.appsRoot, &App{Folder: r.app.Folder}), !ui.busy, false)
-		}
-		y += S(34)
 		if r.inst == nil {
-			y += textWrap(dc, R(x, y, w, S(200)), "Not found here — tick it and Install on this PC (Start menu ▸ Studio Tools), or Locate… the one you already have", cDim, fontSmall, true)
+			y += textWrap(dc, R(x, y, w, S(200)), "Not found here — tick it and Install on this PC (Start menu ▸ Studio Tools), or Locate… the one you already have", cDim, fontUI, true)
 		} else {
-			y += textWrap(dc, R(x, y, w, S(200)), "Start menu ▸ Studio Tools ▸ "+r.app.Label+"  ·  it updates itself too", cDim, fontSmall, true)
+			y += textWrap(dc, R(x, y, w, S(200)), "✓  Start menu ▸ Studio Tools ▸ "+r.app.Label+"  ·  it updates itself too", cOK, fontUI, true)
 		}
 	} else if r.app.DCC == "" {
 		y += textWrap(dc, R(x, y, w, S(200)), "Nothing to hook — the toolbars read it from the drive", cDim, fontUI, true)
@@ -1110,7 +1112,7 @@ func paintDetails(dc uintptr, r *row, box rect) {
 	case r.remote != nil:
 		notes, nc = r.remote.Version+"\n\n"+plainNotesPortable(r.remote.Notes), cFg
 	case r.rerr != "":
-		notes, nc = "Can't reach GitHub: "+r.rerr+"\n\nUse Install from ZIP… with a ZIP downloaded on another machine.", cWarn
+		notes, nc = r.rerr, cDim
 	}
 	nb := R(x, y, w, int(box.B)-y)
 	fill(dc, nb, cBg)

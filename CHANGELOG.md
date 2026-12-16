@@ -9,13 +9,16 @@
   at where you already have them and they're picked up
   - The version shown is the app's own — they update themselves too: read from the exe (Photo Lite Fast,
     3D Lite Fast) or from VFX Explorer's update record
-  - Update / Rollback / Install from ZIP work for them too; an app that is open is left alone until you close it
+  - Update / Rollback / Install from a file work for them too; an app that is open is left alone until you close it
   - Uninstall removes the app's own files and its shortcut; its data (`VFXExplorer_data`…) stays
 - **Locate…** (an app's details): already have it somewhere on this PC? Pick its exe — from then on it is
   updated right there (your other files in that folder stay). **Use the apps folder** forgets it again
 - The window: two groups, **Studio Toolbars** with the studio drive path above them (click it to change it —
   it left the top bar) and **Apps** with this PC's apps folder; the primary button is **Update** (toolbars to
   the drive, apps to this PC); an app's details have **Open** and **Locate…**
+- **Install from a file…** (was Install from ZIP, in the top bar) moved to each app's details: that app from its
+  release ZIP downloaded by hand; highlighted, with a hint, when GitHub can't be reached
+- The details panel is narrower; the list wider
 - Command line: the apps too (`--apps vfxexplorer,photolitefast,3dlitefast`), `--apps-root <folder>`;
   `--update` updates everything already installed
 

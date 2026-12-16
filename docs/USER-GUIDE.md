@@ -31,7 +31,7 @@ Select an app to see its folder, who installed it and when, each hook on this PC
 | **Install on this PC** | toolbars: hooks them into this PC's programs (if one isn't on the drive yet, it offers to install it there first) — restart the program after. Apps: installs them with a Start menu shortcut. |
 | **Uninstall from this PC…** | removes only what the installer added; the drive is not touched, and the apps' data stays. |
 | **Rollback…** | the selected one goes back to the version before the last update (one level). |
-| **Install from ZIP…** (top bar) | release ZIPs you downloaded by hand (`StudioToolbar-max-2.22.0.zip`, `VFXExplorer_0.69.3_Windows_x64_Portable.zip`…) — for PCs without internet. |
+| **Install from a file…** (an app's details) | that app from its release ZIP downloaded by hand on another machine (`StudioToolbar-max-2.22.0.zip`, `VFXExplorer_0.69.3_Windows_x64_Portable.zip`…) — for PCs without internet. It is highlighted when GitHub can't be reached. |
 | **Open** (an app's details) | starts the app. |
 | **Locate…** (an app's details) | picks the exe of a copy you already have; it is updated there from then on. |
 
@@ -64,7 +64,7 @@ A lock (`<drive>\.stinstaller\lock`) stops two people updating at once. Log: `<d
 
 - The installer downloads from `api.github.com` and `github.com`. If it can't connect but Windows can
   (a firewall that only lets some programs out), it retries through `curl.exe`, built into Windows 10 / 11.
-- No internet at all: download the release ZIPs on another machine and use **Install from ZIP…**.
+- No internet at all: download the release ZIP on another machine, select the app and use **Install from a file…**.
 - Test from a `cmd`: `curl -I https://api.github.com/repos/javibravo-vfx/StudioToolbar-max/releases/latest` → `HTTP/1.1 200`.
 
 ## Command line (scheduled task)
