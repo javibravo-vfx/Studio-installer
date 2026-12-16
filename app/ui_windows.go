@@ -7,7 +7,6 @@ package main
 import (
 	"errors"
 	"fmt"
-	"math"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -804,33 +803,6 @@ func checkSelfOnly() {
 	})
 }
 
-// gearIcon: 3D Lite Fast's gear (its SVG path, viewBox -12..12): a toothed outline and a hole.
-var gearPts = [][2]float64{{-2.13, -6.88}, {-1.62, -9.46}, {1.62, -9.46}, {2.13, -6.88}, {3.36, -6.37}, {5.54, -7.84},
-	{7.84, -5.54}, {6.37, -3.36}, {6.88, -2.13}, {9.46, -1.62}, {9.46, 1.62}, {6.88, 2.13}, {6.37, 3.36}, {7.84, 5.54},
-	{5.54, 7.84}, {3.36, 6.37}, {2.13, 6.88}, {1.62, 9.46}, {-1.62, 9.46}, {-2.13, 6.88}, {-3.36, 6.37}, {-5.54, 7.84},
-	{-7.84, 5.54}, {-6.37, 3.36}, {-6.88, 2.13}, {-9.46, 1.62}, {-9.46, -1.62}, {-6.88, -2.13}, {-6.37, -3.36},
-	{-7.84, -5.54}, {-5.54, -7.84}, {-3.36, -6.37}}
-
-func gearIcon(dc uintptr, r rect, c uintptr) {
-	cx, cy := float64(r.L)+float64(r.w())/2, float64(r.T)+float64(r.h())/2
-	k := float64(S(20)) / 24 // 20 px icon in a 24-unit box
-	ps := make([]point, 0, len(gearPts)+1)
-	for _, q := range gearPts {
-		ps = append(ps, point{int32(math.Round(cx + q[0]*k)), int32(math.Round(cy + q[1]*k))})
-	}
-	ps = append(ps, ps[0])
-	pen := call(gdi, "CreatePen", 0, n(imax(1, int(math.Round(1.5*k)))), c)
-	o := call(gdi, "SelectObject", dc, pen)
-	ob := call(gdi, "SelectObject", dc, call(gdi, "GetStockObject", 5))
-	call(gdi, "Polyline", dc, ptr(&ps[0]), n(len(ps)))
-	hr := 3 * k
-	call(gdi, "Ellipse", dc, n(int(math.Round(cx-hr))), n(int(math.Round(cy-hr))), n(int(math.Round(cx+hr))+1), n(int(math.Round(cy+hr))+1))
-	call(gdi, "SelectObject", dc, o)
-	call(gdi, "SelectObject", dc, ob)
-	call(gdi, "DeleteObject", pen)
-	runtimeKeep(ps)
-}
-
 func selfUpdate() {
 	if ui.self == nil {
 		return
@@ -965,14 +937,9 @@ func paint(dc uintptr, w, h int) {
 	tw := textWidth(dc, "Studio Installer", fontTitle)
 	text(dc, R(S(52), 0, tw+S(4), top), "Studio Installer", cFg, fontTitle, dtLeft)
 	text(dc, R(S(58)+tw, S(2), S(60), top), "v"+Version, cDim, fontSmall, dtLeft)
-	gx := w - S(16) - S(36)
-	gr := R(gx, S(10), S(36), S(32))
-	button(dc, gr, "gear", "", "Studio Installer: updates, install log", true, false)
-	gc := cMuted
-	if ui.hover == "gear" {
-		gc = cFg
-	}
-	gearIcon(dc, gr, gc)
+	gx := w - S(16) - S(32)
+	gr := R(gx, S(10), S(32), S(32))
+	iconButton(dc, gr, "gear", "gear", "Settings and updates", true)
 	if ui.self != nil {
 		roundBox(dc, R(int(gr.R)-S(10), int(gr.T)+S(4), S(7), S(7)), int64(cNew), int64(cNew), 8)
 	}
@@ -1374,6 +1341,7 @@ func wndProc(h, m, w, l uintptr) uintptr {
 	case 0x02E0: // WM_DPICHANGED
 		dpi = int(w & 0xFFFF)
 		makeFonts()
+		resetIcons()
 		r := (*rect)(unsafe.Pointer(l))
 		call(user, "SetWindowPos", h, 0, n(int(r.L)), n(int(r.T)), n(r.w()), n(r.h()), 0x14)
 		redraw()

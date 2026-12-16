@@ -5,7 +5,7 @@
   it (same parent folder, in their usual folder or any folder that has their exe) are picked up at once
 - **Folders**: clicking the studio drive or the apps folder opens the same Explorer dialog as Locate… (Quick
   access, Desktop, address bar), starting where it is now
-- **⚙**: the gear of 3D Lite Fast
+- **⚙**: 3D Lite Fast's gear, antialiased like there (drawn from its SVG at each scaling), as an icon-only button
 
 ## 0.3.2
 - **"can't reach" / HTTP 403**: GitHub allows 60 API checks an hour per network without an account, and a
