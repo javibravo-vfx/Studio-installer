@@ -1,6 +1,13 @@
 # Changelog — Studio Installer
 
 ## 0.3.2
+- **"can't reach" / HTTP 403**: GitHub allows 60 API checks an hour per network without an account, and a
+  check of everything used 11 — a few opens (or a few PCs in the studio) used it up. Now:
+  - every answer is cached and asked again with its ETag; "not modified" answers don't count, so opening the
+    window again costs nothing
+  - the shared library's last commit comes from its Atom feed, not the API
+  - when the limit is reached: the last known versions (cache), or the version read from the release page;
+    the status says until when
 - The release is just the ZIP (`StudioInstaller_<version>_Windows_x64_Portable.zip`): the self-update now
   downloads it, checks it and takes `StudioInstaller.exe` out of it. No more bare exe in the release
 
