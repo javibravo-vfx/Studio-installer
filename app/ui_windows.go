@@ -1332,6 +1332,11 @@ func runUI() {
 		ui.rows = append(ui.rows, &row{app: &Apps[i]})
 	}
 	ui.sel = 1
+	for i, r := range ui.rows {
+		if r.app.Key == uiSelect {
+			ui.sel = i
+		}
+	}
 	ui.hwnd = call(user, "CreateWindowExW", 0, u("StudioInstaller"), u("Studio Installer"),
 		0x00CF0000, 0x80000000, 0x80000000, n(S(1140)), n(S(760)), 0, 0, inst, 0)
 	if d := call(user, "GetDpiForWindow", ui.hwnd); d != 0 && int(d) != dpi {

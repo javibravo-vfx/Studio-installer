@@ -31,6 +31,7 @@ func main() {
 	zips := fs.String("zip", "", "release ZIPs to install (comma separated)")
 	appsRootArg := fs.String("apps-root", "", "this PC's apps folder")
 	after := fs.String("after-update", "", "")
+	sel := fs.String("select", "", "")
 	loadAppPaths()
 	cli := false
 	for _, a := range os.Args[1:] {
@@ -79,6 +80,7 @@ func main() {
 		if *appsRootArg != "" {
 			uiAppsRoot = *appsRootArg
 		}
+		uiSelect = *sel
 		runUI()
 	}
 }
@@ -87,7 +89,7 @@ func main() {
 var uiRoot string
 
 // cliApps: this PC's apps folder for the command line; uiAppsRoot: for the window (--apps-root).
-var cliApps, uiAppsRoot string
+var cliApps, uiAppsRoot, uiSelect string
 
 func pickApps(arg string, def []*App) ([]*App, error) {
 	if arg == "" {
