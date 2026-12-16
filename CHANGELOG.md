@@ -1,5 +1,9 @@
 # Changelog — Studio Installer
 
+## 0.3.2
+- The release is just the ZIP (`StudioInstaller_<version>_Windows_x64_Portable.zip`): the self-update now
+  downloads it, checks it and takes `StudioInstaller.exe` out of it. No more bare exe in the release
+
 ## 0.3.1
 - **Locate… crashed** the app: the Open dialog pointed to text the window could free while it kept painting
   behind it. Every native dialog (Locate…, Install from a file…, folders, questions) now holds what it uses
