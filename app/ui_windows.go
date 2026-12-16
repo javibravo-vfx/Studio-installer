@@ -153,7 +153,7 @@ func pcSummary(r *row) (string, uintptr) {
 		if fileInUse(filepath.Join(appDir(ui.appsRoot, r.app), r.app.Exe)) {
 			return "✓  open now", cOK
 		}
-		return "✓  Start menu ▸ Studio Tools", cOK
+		return "✓  installed", cOK
 	}
 	if r.app.DCC == "" {
 		return "used by every toolbar", cDim
@@ -268,7 +268,7 @@ func checkGitHub() {
 		case len(res.remotes) == 0:
 			setStatus("Can't reach GitHub from this PC — Install from ZIP works without internet", cErr)
 		case n > 0:
-			setStatus(fmt.Sprintf("%d update%s on GitHub — ticked, click Update drive%s", n, plural(n), via), cNew)
+			setStatus(fmt.Sprintf("%d update%s on GitHub — ticked, click Update%s", n, plural(n), via), cNew)
 		case len(res.errs) > 0:
 			setStatus(fmt.Sprintf("Checked · %d app%s unreachable%s", len(res.errs), plural(len(res.errs)), via), cWarn)
 		default:
