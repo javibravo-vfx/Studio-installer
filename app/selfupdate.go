@@ -11,7 +11,6 @@ import (
 )
 
 const selfAsset = "StudioInstaller.exe"
-const selfAssetOld = "StudioToolbarInstaller.exe" // before the rename (0.1 / 0.2)
 
 func checkSelf() (*Remote, error) {
 	base, assets, err := latestRelease(Repo)
@@ -23,9 +22,7 @@ func checkSelf() (*Remote, error) {
 	}
 	a, ok := assets[selfAsset]
 	if !ok {
-		if a, ok = assets[selfAssetOld]; !ok {
-			return nil, nil
-		}
+		return nil, nil
 	}
 	return &a, nil
 }

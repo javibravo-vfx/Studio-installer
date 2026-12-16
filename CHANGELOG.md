@@ -9,10 +9,10 @@
   gear says so), Check for updates when it opens (on / off), the install logs, the repo
 - **Release ZIP** like the other apps: `StudioInstaller_<version>_Windows_x64_Portable.zip` with
   `StudioInstaller\StudioInstaller.exe`; the bare exe stays in the release for the self-update
+- The copy with the old name (`StudioToolbarInstaller.exe`) is no longer published
 
 ## 0.3.0
-- **Renamed Studio Installer** (the exe is `StudioInstaller.exe`; the release keeps a copy with the old name so
-  0.1 / 0.2 update themselves to it)
+- **Renamed Studio Installer** (the exe is `StudioInstaller.exe`)
 - **Apps on this PC: VFX Explorer, Photo Lite Fast and 3D Lite Fast** — installed from their latest release
   into one folder per PC (`%LOCALAPPDATA%\Programs\StudioTools` by default, side by side so VFX Explorer finds
   Photo Lite Fast), with a Start menu shortcut (Studio Tools). Point the apps folder (click it above the list)
