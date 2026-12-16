@@ -550,3 +550,18 @@ func TestAPICacheAndLimit(t *testing.T) {
 		t.Fatalf("hits %d", hits)
 	}
 }
+
+func TestSiblings(t *testing.T) {
+	tmp := t.TempDir()
+	tools := filepath.Join(tmp, "Tools")
+	touch(t, "x", tools, "PhotoLiteFast", "PhotoLiteFast.exe")
+	touch(t, "x", tools, "VFX Explorer 0.69", "VFXExplorer.exe") // another folder name
+	touch(t, "x", tools, "3DLiteFast", "readme.txt")             // no exe: not found
+	sib := siblingsOf(findApp("photolitefast"), filepath.Join(tools, "PhotoLiteFast"), func(*App) bool { return false })
+	if len(sib) != 1 || sib["vfxexplorer"] != filepath.Join(tools, "VFX Explorer 0.69") {
+		t.Fatalf("siblings %v", sib)
+	}
+	if s2 := siblingsOf(findApp("photolitefast"), filepath.Join(tools, "PhotoLiteFast"), func(b *App) bool { return b.Key == "vfxexplorer" }); len(s2) != 0 {
+		t.Fatalf("already found ones skipped: %v", s2)
+	}
+}

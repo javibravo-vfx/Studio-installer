@@ -659,7 +659,7 @@ func installFromFile() {
 }
 
 func pickRoot() {
-	d := pickFolder(ui.hwnd, "Folder of the toolbars on the studio drive (every PC reads them from here)")
+	d := pickFolder(ui.hwnd, "Studio drive: the folder of the toolbars (every PC reads them from here)", ui.root)
 	if d == "" {
 		return
 	}
@@ -695,16 +695,37 @@ func locateApp() {
 	} else {
 		setAppPath(r.app.Key, dir)
 	}
+	// the other apps next to it, found right away
+	sib := siblingsOf(r.app, dir, func(b *App) bool { return installedOn(rootOf(b), b) != nil })
+	var also []string
+	for i := range Apps {
+		b := &Apps[i]
+		d, ok := sib[b.Key]
+		if !ok {
+			continue
+		}
+		if strings.EqualFold(filepath.Clean(d), filepath.Clean(filepath.Join(ui.appsRoot, b.Folder))) {
+			setAppPath(b.Key, "")
+		} else {
+			setAppPath(b.Key, d)
+		}
+		also = append(also, b.Label)
+	}
 	refreshLocal()
 	v := "?"
 	if r.inst != nil {
 		v = r.inst.Version
 	}
-	setStatus(fmt.Sprintf("%s %s found in %s — updates go there from now on", r.app.Label, v, dir), cOK)
+	msg := fmt.Sprintf("%s %s found in %s — updates go there from now on", r.app.Label, v, dir)
+	if len(also) > 0 {
+		msg = fmt.Sprintf("%s %s found in %s, and next to it %s — they're updated there from now on",
+			r.app.Label, v, dir, strings.Join(also, " and "))
+	}
+	setStatus(msg, cOK)
 }
 
 func pickAppsRoot() {
-	d := pickFolder(ui.hwnd, "Folder for VFX Explorer, Photo Lite Fast and 3D Lite Fast on this PC (each goes in its own subfolder; pick the parent of the ones you already have)")
+	d := pickFolder(ui.hwnd, "Apps folder on this PC (VFX Explorer, Photo Lite Fast and 3D Lite Fast, each in its own subfolder)", ui.appsRoot)
 	if d == "" {
 		return
 	}
@@ -783,23 +804,31 @@ func checkSelfOnly() {
 	})
 }
 
+// gearIcon: 3D Lite Fast's gear (its SVG path, viewBox -12..12): a toothed outline and a hole.
+var gearPts = [][2]float64{{-2.13, -6.88}, {-1.62, -9.46}, {1.62, -9.46}, {2.13, -6.88}, {3.36, -6.37}, {5.54, -7.84},
+	{7.84, -5.54}, {6.37, -3.36}, {6.88, -2.13}, {9.46, -1.62}, {9.46, 1.62}, {6.88, 2.13}, {6.37, 3.36}, {7.84, 5.54},
+	{5.54, 7.84}, {3.36, 6.37}, {2.13, 6.88}, {1.62, 9.46}, {-1.62, 9.46}, {-2.13, 6.88}, {-3.36, 6.37}, {-5.54, 7.84},
+	{-7.84, 5.54}, {-6.37, 3.36}, {-6.88, 2.13}, {-9.46, 1.62}, {-9.46, -1.62}, {-6.88, -2.13}, {-6.37, -3.36},
+	{-7.84, -5.54}, {-5.54, -7.84}, {-3.36, -6.37}}
+
 func gearIcon(dc uintptr, r rect, c uintptr) {
-	cx, cy := int(r.L)+r.w()/2, int(r.T)+r.h()/2
-	rad := S(7)
-	for i := 0; i < 8; i++ { // teeth
-		a := float64(i) * math.Pi / 4
-		x1, y1 := cx+int(float64(rad)*math.Cos(a)), cy+int(float64(rad)*math.Sin(a))
-		x2, y2 := cx+int(float64(rad+S(3))*math.Cos(a)), cy+int(float64(rad+S(3))*math.Sin(a))
-		line(dc, c, 2, point{int32(x1), int32(y1)}, point{int32(x2), int32(y2)})
+	cx, cy := float64(r.L)+float64(r.w())/2, float64(r.T)+float64(r.h())/2
+	k := float64(S(20)) / 24 // 20 px icon in a 24-unit box
+	ps := make([]point, 0, len(gearPts)+1)
+	for _, q := range gearPts {
+		ps = append(ps, point{int32(math.Round(cx + q[0]*k)), int32(math.Round(cy + q[1]*k))})
 	}
-	pen := call(gdi, "CreatePen", 0, n(imax(1, S(2))), c)
+	ps = append(ps, ps[0])
+	pen := call(gdi, "CreatePen", 0, n(imax(1, int(math.Round(1.5*k)))), c)
 	o := call(gdi, "SelectObject", dc, pen)
 	ob := call(gdi, "SelectObject", dc, call(gdi, "GetStockObject", 5))
-	call(gdi, "Ellipse", dc, n(cx-rad), n(cy-rad), n(cx+rad+1), n(cy+rad+1))
-	call(gdi, "Ellipse", dc, n(cx-S(3)), n(cy-S(3)), n(cx+S(3)+1), n(cy+S(3)+1))
+	call(gdi, "Polyline", dc, ptr(&ps[0]), n(len(ps)))
+	hr := 3 * k
+	call(gdi, "Ellipse", dc, n(int(math.Round(cx-hr))), n(int(math.Round(cy-hr))), n(int(math.Round(cx+hr))+1), n(int(math.Round(cy+hr))+1))
 	call(gdi, "SelectObject", dc, o)
 	call(gdi, "SelectObject", dc, ob)
 	call(gdi, "DeleteObject", pen)
+	runtimeKeep(ps)
 }
 
 func selfUpdate() {
@@ -813,6 +842,15 @@ func selfUpdate() {
 }
 
 func actTest(a string) {
+	if a == "repaint-during-folder" {
+		go func() {
+			for i := 0; i < 200; i++ {
+				time.Sleep(20 * time.Millisecond)
+				post(redraw)
+			}
+		}()
+		a = "approot"
+	}
 	if a == "repaint-during-dialog" {
 		go func() {
 			for i := 0; i < 200; i++ {

@@ -135,3 +135,28 @@ type noStampError struct{ label string }
 func (e *noStampError) Error() string {
 	return e.label + " wasn't installed by Studio Installer — delete its folder by hand if you want it gone"
 }
+
+// siblingsOf: after an app is located in dir, the other apps next to it — in the same parent,
+// in their usual folder (<parent>\PhotoLiteFast\PhotoLiteFast.exe) or in any folder one level
+// down that has their exe. Key → folder. The app itself and apps already found are skipped.
+func siblingsOf(a *App, dir string, have func(*App) bool) map[string]string {
+	parent := filepath.Dir(dir)
+	out := map[string]string{}
+	for i := range Apps {
+		b := &Apps[i]
+		if !b.PC || b.Key == a.Key || have(b) {
+			continue
+		}
+		if p := filepath.Join(parent, b.Folder); isFile(filepath.Join(p, b.Exe)) {
+			out[b.Key] = p
+			continue
+		}
+		for _, m := range glob(filepath.Join(parent, "*", b.Exe)) {
+			if isFile(m) {
+				out[b.Key] = filepath.Dir(m)
+				break
+			}
+		}
+	}
+	return out
+}
