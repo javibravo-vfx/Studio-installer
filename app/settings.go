@@ -9,8 +9,33 @@ import (
 )
 
 type Settings struct {
-	Root     string `json:"root,omitempty"`
-	AppsRoot string `json:"apps_root,omitempty"`
+	Root     string            `json:"root,omitempty"`
+	AppsRoot string            `json:"apps_root,omitempty"`
+	AppPaths map[string]string `json:"app_paths,omitempty"` // an app located by hand: its folder
+}
+
+// loadAppPaths: the apps located by hand (Locate…) — used by appDir / rootFor.
+func loadAppPaths() {
+	appPaths = map[string]string{}
+	for k, v := range loadSettings().AppPaths {
+		if v != "" {
+			appPaths[k] = v
+		}
+	}
+}
+
+func setAppPath(key, dir string) {
+	st := loadSettings()
+	if st.AppPaths == nil {
+		st.AppPaths = map[string]string{}
+	}
+	if dir == "" {
+		delete(st.AppPaths, key)
+	} else {
+		st.AppPaths[key] = dir
+	}
+	saveSettings(st)
+	loadAppPaths()
 }
 
 var settingsPath = func() string {

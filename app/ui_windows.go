@@ -670,6 +670,38 @@ func pickRoot() {
 	setStatus("Studio drive: "+d, cOK)
 }
 
+// locateApp: an app already somewhere on this PC — pick its exe; from then on it is updated there.
+func locateApp() {
+	r := current()
+	if r == nil || !r.app.PC {
+		return
+	}
+	start := appDir(ui.appsRoot, r.app)
+	if r.inst != nil {
+		start = appDir(rootOf(r.app), r.app)
+	}
+	p := pickExe(ui.hwnd, "Where is "+r.app.Label+"? Pick its "+r.app.Exe, r.app.Exe, start)
+	if p == "" {
+		return
+	}
+	if !strings.EqualFold(filepath.Base(p), r.app.Exe) {
+		setStatus("That isn't "+r.app.Exe+" — pick the "+r.app.Label+" exe", cWarn)
+		return
+	}
+	dir := filepath.Dir(p)
+	if strings.EqualFold(filepath.Clean(dir), filepath.Clean(filepath.Join(ui.appsRoot, r.app.Folder))) {
+		setAppPath(r.app.Key, "")
+	} else {
+		setAppPath(r.app.Key, dir)
+	}
+	refreshLocal()
+	v := "?"
+	if r.inst != nil {
+		v = r.inst.Version
+	}
+	setStatus(fmt.Sprintf("%s %s found in %s — updates go there from now on", r.app.Label, v, dir), cOK)
+}
+
 func pickAppsRoot() {
 	d := pickFolder(ui.hwnd, "Folder for VFX Explorer, Photo Lite Fast and 3D Lite Fast on this PC (each goes in its own subfolder; pick the parent of the ones you already have)")
 	if d == "" {
@@ -699,6 +731,14 @@ func act(a string) {
 		pickRoot()
 	case a == "approot":
 		pickAppsRoot()
+	case a == "locate":
+		locateApp()
+	case a == "unlocate":
+		if r := current(); r != nil {
+			setAppPath(r.app.Key, "")
+			refreshLocal()
+			setStatus(r.app.Label+" back to the apps folder: "+appDir(ui.appsRoot, r.app), cOK)
+		}
 	case a == "open":
 		if r := current(); r != nil && r.app.PC && r.inst != nil {
 			openURL(filepath.Join(appDir(ui.appsRoot, r.app), r.app.Exe))
@@ -791,20 +831,6 @@ func paint(dc uintptr, w, h int) {
 	bx -= zw + S(8)
 	button(dc, R(bx, S(10), zw, S(32)), "zip", "Install from ZIP…",
 		"No internet here? Download the release ZIPs on another machine (StudioToolbar-max-2.22.0.zip…) and install them from here", !ui.busy, false)
-	dw := imin(S(340), imax(S(160), bx-S(420)))
-	dr := R(bx-S(10)-dw, S(10), dw, S(32))
-	addHit(dr, "root", "Where the toolbars live for the whole studio — click to pick another folder", !ui.busy)
-	bc := cLine
-	if ui.hover == "root" {
-		bc = rgb(90, 90, 94)
-	}
-	roundBox(dc, dr, int64(cBg), int64(bc), 6)
-	rc := cFg
-	if !isDir(ui.root) {
-		rc = cErr
-	}
-	text(dc, R(int(dr.L)+S(10), int(dr.T), dr.w()-S(20), dr.h()), ui.root, rc, fontUI, dtLeft|dtPathEll)
-	text(dc, R(int(dr.L)-S(96), 0, S(88), top), "Studio drive", cMuted, fontUI, dtRight)
 
 	y := top
 	if ui.self != nil {
@@ -827,7 +853,7 @@ func paint(dc uintptr, w, h int) {
 	headH, rowH := S(32), S(40)
 	cols := []int{S(18), S(48), leftW * 36 / 100, leftW * 53 / 100, leftW * 72 / 100}
 	ry := y
-	group := func(labels []string, extra, extraAct, extraTip string) {
+	group := func(labels []string, extra, extraAct, extraTip string, extraCol uintptr) {
 		fill(dc, R(0, ry, leftW, headH), cBg)
 		for i, t := range labels {
 			x := cols[i+1]
@@ -836,7 +862,7 @@ func paint(dc uintptr, w, h int) {
 		if extra != "" {
 			ew := imin(textWidth(dc, extra, fontSmall)+S(8), leftW-cols[2]-S(16))
 			er := R(leftW-S(14)-ew, ry+S(2), ew, headH-S(2))
-			c := cDim
+			c := extraCol
 			if extraAct != "" {
 				addHit(er, extraAct, extraTip, !ui.busy)
 				if ui.hover == extraAct {
@@ -850,11 +876,16 @@ func paint(dc uintptr, w, h int) {
 	}
 	for i, r := range ui.rows {
 		if i == 0 {
-			group([]string{"STUDIO TOOLBARS", "ON THE DRIVE", "GITHUB", "THIS PC"}, "", "", "")
+			dc2 := cMuted
+			if !isDir(ui.root) {
+				dc2 = cErr
+			}
+			group([]string{"STUDIO TOOLBARS", "ON THE DRIVE", "GITHUB", "THIS PC"}, ui.root, "root",
+				"The studio drive: the toolbars live here for everyone (every PC reads them from here) — click to pick another folder", dc2)
 		} else if r.app.PC && !ui.rows[i-1].app.PC {
 			ry += S(6)
 			group([]string{"APPS", "ON THIS PC", "GITHUB", ""}, ui.appsRoot, "approot",
-				"Where the apps are installed on this PC — click to pick another folder (or the one where you already have them)")
+				"Where new apps are installed on this PC — click to pick another folder. An app you already have elsewhere: select it and Locate…", cMuted)
 		}
 		rr := R(0, ry, leftW, rowH)
 		if i == ui.sel {
@@ -979,7 +1010,10 @@ func paintDetails(dc uintptr, r *row, box rect) {
 	y += S(22)
 	lines := []string{"Drive  " + appDir(ui.root, r.app)}
 	if r.app.PC {
-		lines = []string{"Folder  " + appDir(ui.appsRoot, r.app)}
+		lines = []string{"Folder  " + appDir(rootOf(r.app), r.app)}
+		if appPaths[r.app.Key] != "" {
+			lines[0] += "  (located by hand)"
+		}
 	}
 	if r.inst != nil {
 		s := "Installed " + r.inst.Version
@@ -1008,12 +1042,23 @@ func paintDetails(dc uintptr, r *row, box rect) {
 	y += S(14)
 	y = section(dc, x, y, w, "THIS PC")
 	if r.app.PC {
-		if r.inst == nil {
-			y += textWrap(dc, R(x, y, w, S(200)), "Not installed — tick it and Install on this PC (Start menu ▸ Studio Tools)", cDim, fontUI, true)
-		} else {
+		bx := x
+		if r.inst != nil {
 			ow := textWidth(dc, "Open "+r.app.Label, fontUI) + S(28)
-			button(dc, R(x, y, ow, S(28)), "open", "Open "+r.app.Label, "Starts "+r.app.Exe, true, false)
-			y += S(34)
+			button(dc, R(bx, y, ow, S(28)), "open", "Open "+r.app.Label, "Starts "+r.app.Exe, true, false)
+			bx += ow + S(8)
+		}
+		lw := textWidth(dc, "Locate…", fontUI) + S(28)
+		button(dc, R(bx, y, lw, S(28)), "locate", "Locate…", "Already have "+r.app.Label+" somewhere on this PC? Pick its "+r.app.Exe+" — from then on it is updated there", !ui.busy, false)
+		bx += lw + S(8)
+		if appPaths[r.app.Key] != "" {
+			uw := textWidth(dc, "Use the apps folder", fontUI) + S(28)
+			button(dc, R(bx, y, uw, S(28)), "unlocate", "Use the apps folder", "Forget the located folder: "+r.app.Label+" goes back to "+appDir(ui.appsRoot, &App{Folder: r.app.Folder}), !ui.busy, false)
+		}
+		y += S(34)
+		if r.inst == nil {
+			y += textWrap(dc, R(x, y, w, S(200)), "Not found here — tick it and Install on this PC (Start menu ▸ Studio Tools), or Locate… the one you already have", cDim, fontSmall, true)
+		} else {
 			y += textWrap(dc, R(x, y, w, S(200)), "Start menu ▸ Studio Tools ▸ "+r.app.Label+"  ·  it updates itself too", cDim, fontSmall, true)
 		}
 	} else if r.app.DCC == "" {

@@ -4,14 +4,16 @@
 
 | Where | What | Who does it |
 | :--- | :--- | :--- |
-| **Studio drive** — `T:\.studio-toolbar\` (click the drive box to pick another folder) | the toolbars themselves, one folder each: `shared`, `max`, `nuke`, `maya`, `houdini`, `blender` | once for the studio, by anyone who can write there |
+| **Studio drive** — `T:\.studio-toolbar\` (click the path above the Studio Toolbars list to pick another folder) | the toolbars themselves, one folder each: `shared`, `max`, `nuke`, `maya`, `houdini`, `blender` | once for the studio, by anyone who can write there |
 | **This PC** — the programs | a small hook in each program so it loads the toolbar from the drive | once per PC and user |
 | **This PC** — the apps folder, `%LOCALAPPDATA%\Programs\StudioTools\` (click it above the Apps list to change it) | VFX Explorer, Photo Lite Fast, 3D Lite Fast — one folder each, side by side, plus Start menu ▸ Studio Tools | once per PC and user |
 
 The apps go on each PC, not on the drive, because they keep their data (settings, workspaces, caches) next to
 their exe. They update themselves as well; the window shows the version they really have.
-If you already have them somewhere, point the apps folder at the folder that holds them (the parent of
-`VFXExplorer\`, `PhotoLiteFast\`, `3DLiteFast\`).
+The installer finds an app by its exe in its folder (`<apps folder>\VFXExplorer\VFXExplorer.exe`…) — portable
+apps have no other record. If you already have one somewhere else, select it and click **Locate…** in its
+details: pick its exe and from then on it is updated right there (**Use the apps folder** forgets it). If all
+three are side by side in one folder, you can instead point the apps folder at it.
 
 Updating the drive updates every PC: each program picks up the new version the next time it starts the toolbar.
 
@@ -31,6 +33,7 @@ Select an app to see its folder, who installed it and when, each hook on this PC
 | **Rollback…** | the selected one goes back to the version before the last update (one level). |
 | **Install from ZIP…** (top bar) | release ZIPs you downloaded by hand (`StudioToolbar-max-2.22.0.zip`, `VFXExplorer_0.69.3_Windows_x64_Portable.zip`…) — for PCs without internet. |
 | **Open** (an app's details) | starts the app. |
+| **Locate…** (an app's details) | picks the exe of a copy you already have; it is updated there from then on. |
 
 An app that is open is left alone: close it, then Update / Uninstall / Rollback.
 

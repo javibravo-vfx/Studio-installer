@@ -11,8 +11,11 @@
     3D Lite Fast) or from VFX Explorer's update record
   - Update / Rollback / Install from ZIP work for them too; an app that is open is left alone until you close it
   - Uninstall removes the app's own files and its shortcut; its data (`VFXExplorer_data`…) stays
-- The window: two groups, **Studio Toolbars** (on the drive) and **Apps** (on this PC); the primary button is
-  **Update** (toolbars to the drive, apps to this PC); an app's details have an **Open** button
+- **Locate…** (an app's details): already have it somewhere on this PC? Pick its exe — from then on it is
+  updated right there (your other files in that folder stay). **Use the apps folder** forgets it again
+- The window: two groups, **Studio Toolbars** with the studio drive path above them (click it to change it —
+  it left the top bar) and **Apps** with this PC's apps folder; the primary button is **Update** (toolbars to
+  the drive, apps to this PC); an app's details have **Open** and **Locate…**
 - Command line: the apps too (`--apps vfxexplorer,photolitefast,3dlitefast`), `--apps-root <folder>`;
   `--update` updates everything already installed
 

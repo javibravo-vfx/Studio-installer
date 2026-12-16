@@ -31,6 +31,7 @@ func main() {
 	zips := fs.String("zip", "", "release ZIPs to install (comma separated)")
 	appsRootArg := fs.String("apps-root", "", "this PC's apps folder")
 	after := fs.String("after-update", "", "")
+	loadAppPaths()
 	cli := false
 	for _, a := range os.Args[1:] {
 		for _, f := range []string{"--update", "--install-local", "--status", "--version", "--zip", "-h", "--help", "-help"} {

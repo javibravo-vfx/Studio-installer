@@ -324,6 +324,19 @@ func pickZips(h uintptr, dir string) []string {
 	return out
 }
 
+// pickExe: one file, the exe named name.
+func pickExe(h uintptr, title, name, dir string) string {
+	buf := make([]uint16, 32768)
+	filter := syscall.StringToUTF16(name + "\x00" + name + "\x00Programs (*.exe)\x00*.exe\x00\x00")
+	o := openFileName{Owner: h, Filter: uintptr(unsafe.Pointer(&filter[0])), File: uintptr(unsafe.Pointer(&buf[0])),
+		MaxFile: uint32(len(buf)), Title: u(title), InitialDir: u(dir), Flags: 0x80000 | 0x1000 | 0x800 | 0x02000000}
+	o.Size = uint32(unsafe.Sizeof(o))
+	if call(comdlg, "GetOpenFileNameW", ptr(&o)) == 0 {
+		return ""
+	}
+	return syscall.UTF16ToString(buf)
+}
+
 func openURL(url string) {
 	call(shell, "ShellExecuteW", 0, u("open"), u(url), 0, 0, 1)
 }

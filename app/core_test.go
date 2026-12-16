@@ -452,3 +452,39 @@ func TestPCApps(t *testing.T) {
 		t.Fatal("uninstall without stamp must refuse")
 	}
 }
+
+func TestLocatedApp(t *testing.T) {
+	tmp := t.TempDir()
+	settingsPath = filepath.Join(tmp, "installer.json")
+	defer func() { appPaths = map[string]string{} }()
+	a := findApp("photolitefast")
+	mine := filepath.Join(tmp, "D", "Tools", "Photo Lite Fast 0.41")
+	z1 := mkzip(t, tmp, "PhotoLiteFast_0.41.0_Windows_x64_Portable.zip", "PhotoLiteFast", map[string]string{"PhotoLiteFast.exe": "v41", "x.dll": "d"})
+	os.MkdirAll(mine, 0o755)
+	os.WriteFile(filepath.Join(mine, "PhotoLiteFast.exe"), []byte("by hand"), 0o644)
+	os.WriteFile(filepath.Join(mine, "notes.txt"), []byte("mine"), 0o644)
+	setAppPath(a.Key, mine)
+	if loadSettings().AppPaths[a.Key] != mine || appPaths[a.Key] != mine {
+		t.Fatal("saved")
+	}
+	apps := filepath.Join(tmp, "StudioTools")
+	root := rootFor(a, "T:", apps)
+	if root != filepath.Dir(mine) || appDir(root, a) != mine {
+		t.Fatalf("located: %s %s", root, appDir(root, a))
+	}
+	if in := installedOn(root, a); in == nil || in.Version != "?" {
+		t.Fatalf("found by hand: %+v", in)
+	}
+	rep, err := installZip(root, a, z1, "0.41.0", nil)
+	if err != nil || read(filepath.Join(mine, "PhotoLiteFast.exe")) != "v41" || read(filepath.Join(mine, "notes.txt")) != "mine" ||
+		rep.Previous != "?" || isDir(apps) {
+		t.Fatalf("update in place: %+v %v", rep, err)
+	}
+	if b := backupInfo(root, a); b == nil || b.From != "?" {
+		t.Fatalf("rollback to the hand copy: %+v", b)
+	}
+	setAppPath(a.Key, "")
+	if appDir(rootFor(a, "T:", apps), a) != filepath.Join(apps, "PhotoLiteFast") || len(loadSettings().AppPaths) != 0 {
+		t.Fatal("back to the apps folder")
+	}
+}

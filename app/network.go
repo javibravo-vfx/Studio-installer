@@ -55,7 +55,16 @@ type Backup struct {
 	Added   []string `json:"added"`
 }
 
+// appPaths: apps located by hand (Locate…), key → their folder; they live there instead of
+// <apps folder>\<Folder>.
+var appPaths = map[string]string{}
+
 func appDir(root string, a *App) string {
+	if a.PC {
+		if p := appPaths[a.Key]; p != "" {
+			return p
+		}
+	}
 	return filepath.Join(append([]string{root}, strings.Split(a.Folder, "/")...)...)
 }
 

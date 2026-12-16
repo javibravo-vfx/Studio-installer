@@ -31,8 +31,13 @@ func currentAppsRoot() string {
 }
 
 // rootFor: where an app lives — the studio drive, or this PC's apps folder.
+// An app located by hand lives in its own folder: its "root" is that folder's parent (where the
+// .stinstaller backups / log go).
 func rootFor(a *App, drive, apps string) string {
 	if a.PC {
+		if p := appPaths[a.Key]; p != "" {
+			return filepath.Dir(p)
+		}
 		return apps
 	}
 	return drive
