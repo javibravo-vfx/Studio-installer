@@ -175,25 +175,81 @@ func maxScript(root string) (string, error) {
 	return msMark + "\r\n" + text, nil
 }
 
+// maxPFStartup: the startup folder inside 3ds Max's own install (scripts\Startup) — hooks people add by hand.
+func maxPFStartups(env Env, year string) []string {
+	var out []string
+	for _, pf := range env.ProgramFiles {
+		d := filepath.Join(pf, "Autodesk", "3ds Max "+year, "scripts", "Startup")
+		if isDir(d) {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// pointsTo: the text names the folder (any slashes, any case).
+func pointsTo(text, dir string) bool {
+	t := strings.ToLower(strings.ReplaceAll(text, `\`, "/"))
+	for strings.Contains(t, "//") {
+		t = strings.ReplaceAll(t, "//", "/")
+	}
+	return strings.Contains(t, normPath(dir))
+}
+
+var maxHookRe = regexp.MustCompile(`(?i)studio[-_ ]?toolbar`)
+
+// maxHandHook: a startup script someone added by hand that loads the toolbar (not the installer's own file).
+func maxHandHook(dirs []string) (string, string) {
+	for _, d := range dirs {
+		for _, pat := range []string{"*.ms", "*.mse", "*.mcr", "*.py"} {
+			for _, f := range glob(filepath.Join(d, pat)) {
+				text, ok := readText(f)
+				if !ok || strings.HasPrefix(text, msMark) || !maxHookRe.MatchString(text) {
+					continue
+				}
+				return f, text
+			}
+		}
+	}
+	return "", ""
+}
+
 func maxTargets(env Env, root string) []Target {
 	var out []Target
-	want := normPath(appDir(root, findApp("max")))
+	want := appDir(root, findApp("max"))
 	for _, y := range maxVersions(env) {
-		for _, st := range maxStartups(env, y) {
-			p := filepath.Join(st, "StudioToolbar-max_Start.ms")
-			state := "missing"
-			if text, ok := readText(p); ok {
-				state = "other root"
-				if m := msReadRe.FindStringSubmatch(text); m != nil && normPath(filepath.Dir(strings.ReplaceAll(m[1], `\`, "/"))) == want {
-					state = "installed"
-				}
+		user := maxStartups(env, y)
+		// by hand in Max's own scripts\Startup: counts for every language of that version
+		if f, text := maxHandHook(maxPFStartups(env, y)); f != "" {
+			t := Target{DCC: "max", Label: y, Path: f, State: "other root", Note: "added by hand — reads the toolbar from another folder"}
+			if pointsTo(text, want) {
+				t.State, t.Note = "installed", "added by hand"
 			}
+			out = append(out, t)
+			continue
+		}
+		for _, st := range user {
+			p := filepath.Join(st, "StudioToolbar-max_Start.ms")
 			lang := filepath.Base(filepath.Dir(filepath.Dir(st)))
 			label := y
 			if lang != "ENU" {
 				label = y + " " + lang
 			}
-			out = append(out, Target{DCC: "max", Label: label, Path: p, State: state})
+			t := Target{DCC: "max", Label: label, Path: p, State: "missing"}
+			if text, ok := readText(p); ok {
+				t.State = "other root"
+				if m := msReadRe.FindStringSubmatch(text); m != nil && normPath(filepath.Dir(strings.ReplaceAll(m[1], `\`, "/"))) == normPath(want) {
+					t.State = "installed"
+				} else if !strings.HasPrefix(text, msMark) && pointsTo(text, want) {
+					t.State, t.Note = "installed", "added by hand"
+				}
+			} else if f, text := maxHandHook([]string{st}); f != "" {
+				t.Path, t.State, t.Note = f, "other root", "added by hand — reads the toolbar from another folder"
+				if pointsTo(text, want) {
+					t.State, t.Note = "installed", "added by hand"
+				}
+			}
+			out = append(out, t)
 		}
 	}
 	return out
@@ -203,6 +259,7 @@ func maxTargets(env Env, root string) []Target {
 
 var nukeDirRe = regexp.MustCompile(`^Nuke(\d+\.\d+)`)
 var nukeByHand = regexp.MustCompile(`(?i)pluginAddPath\([^)]*studio-toolbar[/\\]+nuke`)
+var nukeLineRe = regexp.MustCompile(`(?i)(pluginAddPath\(\s*r?["'])([^"']*studio-toolbar[/\\]+nuke)(["'])`)
 
 func nukeVersions(env Env) []string {
 	vers := map[string]bool{}
@@ -217,6 +274,7 @@ func nukeVersions(env Env) []string {
 }
 
 func nukeInit(env Env) string { return filepath.Join(env.Home, ".nuke", "init.py") }
+func nukeMenu(env Env) string { return filepath.Join(env.Home, ".nuke", "menu.py") }
 
 func nukeBlock(root string) string {
 	return fmt.Sprintf("%s\nimport nuke\nnuke.pluginAddPath(%q)\n%s\n", markBegin, fwd(appDir(root, findApp("nuke"))), markEnd)
@@ -232,12 +290,42 @@ func stripBlock(text string) string {
 	return out + "\n"
 }
 
+// nukeHand: where the toolbar is loaded without the installer — a pluginAddPath line in init.py or
+// menu.py, or NUKE_PATH. Returns the file (or "NUKE_PATH") and whether it is this drive's toolbar.
+func nukeHand(env Env, root string) (string, bool) {
+	want := appDir(root, findApp("nuke"))
+	for _, p := range []string{nukeInit(env), nukeMenu(env)} {
+		text, _ := readText(p)
+		for _, m := range nukeByHand.FindAllString(stripBlock(text), -1) {
+			if pointsTo(m, want) {
+				return p, true
+			}
+		}
+		if nukeByHand.MatchString(stripBlock(text)) {
+			return p, false
+		}
+	}
+	for _, part := range filepath.SplitList(os.Getenv("NUKE_PATH")) {
+		if part != "" && normPath(part) == normPath(want) {
+			return "NUKE_PATH", true
+		}
+	}
+	return "", false
+}
+
 func nukeTargets(env Env, root string) []Target {
 	vers := nukeVersions(env)
 	text, _ := readText(nukeInit(env))
 	label := strings.Join(vers, ", ")
 	if label == "" {
 		label = "all versions"
+	}
+	if f, ok := nukeHand(env, root); f != "" {
+		t := Target{DCC: "nuke", Label: label, Path: f, State: "other root", Note: "added by hand in " + filepath.Base(f) + " — reads the toolbar from another folder"}
+		if ok {
+			t.State, t.Note = "installed", "added by hand in "+filepath.Base(f)
+		}
+		return []Target{t}
 	}
 	switch {
 	case strings.Contains(text, markBegin):
@@ -246,8 +334,6 @@ func nukeTargets(env Env, root string) []Target {
 			state = "installed"
 		}
 		return []Target{{DCC: "nuke", Label: label, Path: nukeInit(env), State: state}}
-	case nukeByHand.MatchString(text):
-		return []Target{{DCC: "nuke", Label: label, Path: nukeInit(env), State: "installed", Note: "added by hand"}}
 	case len(vers) == 0:
 		return nil
 	}
@@ -417,19 +503,50 @@ elif mode == "remove":
 print("STINSTALLER " + json.dumps(out))
 `
 
-var blDirRe = regexp.MustCompile(`^Blender (\d+\.\d+)`)
+var blDirRe = regexp.MustCompile(`(?i)^Blender[ _-]?(\d+\.\d+)`)
+var blVerRe = regexp.MustCompile(`^(\d+)\.(\d+)`)
 
 type blender struct{ Version, Exe string }
 
+// blenderExeVersion: "4.5" from the folder name, else from blender.exe's own version.
+func blenderExeVersion(exe string) string {
+	if m := blDirRe.FindStringSubmatch(filepath.Base(filepath.Dir(exe))); m != nil {
+		return m[1]
+	}
+	if m := blVerRe.FindStringSubmatch(exeVersion(exe)); m != nil {
+		return m[1] + "." + m[2]
+	}
+	return ""
+}
+
+// blenderCandidates: every blender.exe this PC has where people put it — Program Files (any folder
+// name), Steam, LocalAppData\Programs, and the one Windows opens .blend files with.
+func blenderCandidates(env Env) []string {
+	var out []string
+	for _, pf := range env.ProgramFiles {
+		out = append(out, glob(filepath.Join(pf, "Blender Foundation", "*", "blender.exe"))...)
+		out = append(out, glob(filepath.Join(pf, "Blender*", "blender.exe"))...)
+		out = append(out, glob(filepath.Join(pf, "Steam", "steamapps", "common", "Blender", "blender.exe"))...)
+	}
+	if env.LocalAppData != "" {
+		out = append(out, glob(filepath.Join(env.LocalAppData, "Programs", "Blender Foundation", "*", "blender.exe"))...)
+	}
+	out = append(out, blenderFromSystem()...)
+	return out
+}
+
 func blenders(env Env) []blender {
 	found := map[string]string{}
-	for _, pf := range env.ProgramFiles {
-		for _, d := range glob(filepath.Join(pf, "Blender Foundation", "Blender*")) {
-			exe := filepath.Join(d, "blender.exe")
-			m := blDirRe.FindStringSubmatch(filepath.Base(d))
-			if m != nil && isFile(exe) && !verLess(m[1], "4.2") {
-				found[m[1]] = exe
-			}
+	for _, exe := range blenderCandidates(env) {
+		if !isFile(exe) {
+			continue
+		}
+		v := blenderExeVersion(exe)
+		if v == "" || verLess(v, "4.2") {
+			continue
+		}
+		if _, ok := found[v]; !ok {
+			found[v] = exe
 		}
 	}
 	keys := map[string]bool{}
@@ -441,6 +558,37 @@ func blenders(env Env) []blender {
 		out = append(out, blender{v, found[v]})
 	}
 	return out
+}
+
+// blenderConfig: <AppData>\Blender Foundation\Blender\<ver> (or the portable one next to blender.exe).
+func blenderConfig(env Env, b blender) string {
+	portable := filepath.Join(filepath.Dir(b.Exe), "portable")
+	if isDir(portable) {
+		return portable
+	}
+	return filepath.Join(env.AppData, "Blender Foundation", "Blender", b.Version)
+}
+
+// blenderHooked: without starting Blender — the preferences name the drive's repository, or the add-on
+// was put in by hand (extensions / scripts\addons).
+func blenderHooked(env Env, b blender, repo string) (state, note string) {
+	cfg := blenderConfig(env, b)
+	if prefs, err := os.ReadFile(filepath.Join(cfg, "config", "userpref.blend")); err == nil {
+		low := strings.ToLower(strings.ReplaceAll(string(prefs), `\`, "/"))
+		if strings.Contains(low, normPath(repo)) {
+			return "installed", ""
+		}
+	}
+	for _, d := range append(glob(filepath.Join(cfg, "extensions", "*", "studio_toolbar")),
+		filepath.Join(cfg, "scripts", "addons", "studio_toolbar")) {
+		if isDir(d) {
+			return "other root", "added by hand in " + d
+		}
+	}
+	if !isDir(cfg) {
+		return "missing", "not opened yet on this PC — Install works anyway"
+	}
+	return "missing", ""
 }
 
 var blOutRe = regexp.MustCompile(`(?m)^STINSTALLER (.*)$`)
@@ -488,8 +636,8 @@ func blenderRepo(root string) string { return filepath.Dir(appDir(root, findApp(
 func blenderTargets(env Env, root string, check bool) []Target {
 	var out []Target
 	for _, b := range blenders(env) {
-		t := Target{DCC: "blender", Label: b.Version, Path: b.Exe, State: "unknown",
-			Note: "Install sets it up (runs Blender in the background)"}
+		t := Target{DCC: "blender", Label: b.Version, Path: b.Exe}
+		t.State, t.Note = blenderHooked(env, b, blenderRepo(root))
 		if check {
 			if r, err := runBlender(b.Exe, "check", blenderRepo(root), 2*time.Minute); err == nil {
 				t.State, t.Note = "missing", ""
@@ -541,6 +689,23 @@ func localInstall(root, dcc string, env Env) ([]Done, error) {
 			return nil, err
 		}
 		for _, t := range maxTargets(env, root) {
+			if strings.HasPrefix(t.Note, "added by hand") {
+				if t.State == "installed" {
+					done = append(done, Done{t.Label, "already in " + t.Path + " (added by hand) — left as it is"})
+					continue
+				}
+				// by hand, to another folder: point it here when it's a copy of the toolbar's script
+				if old, ok := readText(t.Path); ok && msPathRe.MatchString(old) {
+					py := filepath.Join(appDir(root, findApp("max")), "StudioToolbar-max.py")
+					fixed := msPathRe.ReplaceAllStringFunc(old, func(m string) string { return msPathRe.FindStringSubmatch(m)[1] + `@"` + py + `"` })
+					if err := os.WriteFile(t.Path, []byte(fixed), 0o644); err != nil {
+						return done, fmt.Errorf("3ds Max %s: %s loads the toolbar from another folder and can't be changed (%v) — run Studio Installer as administrator once, or delete that file", t.Label, t.Path, err)
+					}
+					done = append(done, Done{t.Label, "pointed " + filepath.Base(t.Path) + " to this drive"})
+					continue
+				}
+				return done, fmt.Errorf("3ds Max %s: %s loads a toolbar from another folder — delete it, then Install on this PC", t.Label, t.Path)
+			}
 			if err := writeText(t.Path, text); err != nil {
 				return done, err
 			}
@@ -549,8 +714,25 @@ func localInstall(root, dcc string, env Env) ([]Done, error) {
 	case "nuke":
 		p := nukeInit(env)
 		old, _ := readText(p)
-		if !strings.Contains(old, markBegin) && nukeByHand.MatchString(old) {
-			done = append(done, Done{"all versions", "already in init.py (added by hand) — left as it is"})
+		if f, ok := nukeHand(env, root); f != "" && !ok && f != "NUKE_PATH" {
+			txt, _ := readText(f)
+			if nukeLineRe.MatchString(txt) {
+				fixed := nukeLineRe.ReplaceAllString(txt, "${1}"+fwd(appDir(root, findApp("nuke")))+"${3}")
+				if err := writeText(f, fixed); err != nil {
+					return nil, err
+				}
+				if strings.Contains(old, markBegin) && f != p {
+					writeText(p, stripBlock(old))
+				}
+				done = append(done, Done{"all versions", "pointed " + filepath.Base(f) + " to this drive"})
+				break
+			}
+		}
+		if f, ok := nukeHand(env, root); f != "" && ok {
+			if strings.Contains(old, markBegin) { // both: the installer's block would load it twice
+				writeText(p, stripBlock(old))
+			}
+			done = append(done, Done{"all versions", "already in " + filepath.Base(f) + " (added by hand) — left as it is"})
 			break
 		}
 		base := stripBlock(old)
@@ -660,6 +842,10 @@ func localUninstall(root, dcc string, env Env) ([]Done, error) {
 	switch dcc {
 	case "max":
 		for _, t := range maxTargets(env, root) {
+			if strings.HasPrefix(t.Note, "added by hand") {
+				done = append(done, Done{t.Label, "added by hand in " + t.Path + " — left as it is"})
+				continue
+			}
 			if os.Remove(t.Path) == nil {
 				done = append(done, Done{t.Label, "startup script removed"})
 			}

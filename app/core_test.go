@@ -332,11 +332,61 @@ func TestThisPC(t *testing.T) {
 	if read(init) != "import os\nnuke.pluginAddPath('C:/mine')\n" {
 		t.Fatalf("nuke uninstall: %q", read(init))
 	}
-	os.WriteFile(init, []byte("nuke.pluginAddPath('T:/.studio-toolbar/nuke')\n"), 0o644)
-	if d, _ := localInstall(root, "nuke", env); !strings.Contains(d[0].Msg, "by hand") || strings.Contains(read(init), markBegin) {
-		t.Fatal("nuke by hand")
+	// by hand in menu.py (how it's done on the studio PCs) — to this drive: left as it is
+	menu := touch(t, "import animatedSnap3D\n\nnuke.pluginAddPath(\""+fwd(appDir(root, findApp("nuke")))+"\")\n", env.Home, ".nuke", "menu.py")
+	if tg := nukeTargets(env, root); len(tg) != 1 || tg[0].State != "installed" || tg[0].Path != menu || !strings.Contains(tg[0].Note, "menu.py") {
+		t.Fatalf("nuke menu.py %+v", tg)
 	}
+	if d, _ := localInstall(root, "nuke", env); !strings.Contains(d[0].Msg, "by hand") || strings.Contains(read(init), markBegin) {
+		t.Fatalf("nuke by hand %+v", d)
+	}
+	// by hand to another drive: that line is pointed here, nothing else in the file changes
+	os.WriteFile(menu, []byte("import animatedSnap3D\nnuke.pluginAddPath(\"T:/.studio-toolbar/nuke\")\n"), 0o644)
+	if tg := nukeTargets(env, root); tg[0].State != "other root" {
+		t.Fatalf("nuke menu other %+v", tg)
+	}
+	if d, err := localInstall(root, "nuke", env); err != nil || !strings.Contains(d[0].Msg, "pointed menu.py") ||
+		read(menu) != "import animatedSnap3D\nnuke.pluginAddPath(\""+fwd(appDir(root, findApp("nuke")))+"\")\n" {
+		t.Fatalf("nuke repoint %+v %v %q", d, err, read(menu))
+	}
+	if tg := nukeTargets(env, root); tg[0].State != "installed" {
+		t.Fatalf("nuke after repoint %+v", tg)
+	}
+	os.Remove(menu)
 	os.Remove(init)
+
+	// 3ds Max: a hook added by hand in Max's own scripts\Startup
+	pfStart := filepath.Join(pf, "Autodesk", "3ds Max 2027", "scripts", "Startup")
+	touch(t, "", pf, "Autodesk", "3ds Max 2027", "3dsmax.exe")
+	hand := touch(t, "-- studio\n(\n\tlocal TOOLBAR_PATH = @\""+filepath.Join(root, "max", "StudioToolbar-max.py")+"\"\n\tpython.ExecuteFile TOOLBAR_PATH\n)\n", pfStart, "StudioToolbar-max_Start.ms")
+	var t27 *Target
+	for _, x := range maxTargets(env, root) {
+		if x.Label == "2027" {
+			x := x
+			t27 = &x
+		}
+	}
+	if t27 == nil || t27.State != "installed" || t27.Path != hand || t27.Note != "added by hand" {
+		t.Fatalf("max PF hook %+v", t27)
+	}
+	if d, err := localInstall(root, "max", env); err != nil || isFile(filepath.Join(env.LocalAppData, "Autodesk", "3dsMax", "2027 - 64bit", "ENU", "scripts", "startup", "StudioToolbar-max_Start.ms")) {
+		t.Fatalf("max: hooked twice %+v %v", d, err)
+	}
+	other := strings.ReplaceAll(read(hand), root, `T:\.studio-toolbar`)
+	os.WriteFile(hand, []byte(other), 0o644)
+	for _, x := range maxTargets(env, root) {
+		if x.Label == "2027" && x.State != "other root" {
+			t.Fatalf("max PF other %+v", x)
+		}
+	}
+	if d, err := localInstall(root, "max", env); err != nil || !strings.Contains(read(hand), filepath.Join(root, "max", "StudioToolbar-max.py")) {
+		t.Fatalf("max PF repoint %+v %v", d, err)
+	}
+	localUninstall(root, "max", env)
+	if !isFile(hand) {
+		t.Fatal("uninstall removed a hook added by hand")
+	}
+	os.RemoveAll(filepath.Join(pf, "Autodesk", "3ds Max 2027"))
 
 	done, err := localInstall(root, "maya", env)
 	if err != nil {
@@ -371,9 +421,22 @@ func TestThisPC(t *testing.T) {
 			"if [ \"$mode\" = remove ]; then e=false; else e=true; fi\necho \"STINSTALLER {\\\"ok\\\": true, \\\"enabled\\\": $e}\"\n",
 			pf, "Blender Foundation", "Blender 4.5", "blender.exe")
 		touch(t, "", pf, "Blender Foundation", "Blender 4.1", "blender.exe")
-		if tg := blenderTargets(env, root, false); len(tg) != 1 || tg[0].Label != "4.5" {
+		if tg := blenderTargets(env, root, false); len(tg) != 1 || tg[0].Label != "4.5" || tg[0].State != "missing" {
 			t.Fatalf("blender targets %+v", tg)
 		}
+		// any folder name / Steam
+		touch(t, "", pf, "Steam", "steamapps", "common", "Blender", "blender.exe")
+		touch(t, "", pf, "Blender Foundation", "Blender5.0", "blender.exe")
+		if tg := blenderTargets(env, root, false); len(tg) != 2 || tg[1].Label != "5.0" {
+			t.Fatalf("blender any folder %+v", tg)
+		}
+		os.RemoveAll(filepath.Join(pf, "Blender Foundation", "Blender5.0"))
+		// hooked: Blender's preferences name the drive's repository (no need to start Blender)
+		prefs := touch(t, "BLENDER-v405 ... "+strings.ToUpper(filepath.Join(root, "blender"))+"\x00 ...", env.AppData, "Blender Foundation", "Blender", "4.5", "config", "userpref.blend")
+		if tg := blenderTargets(env, root, false); tg[0].State != "installed" {
+			t.Fatalf("blender prefs %+v", tg)
+		}
+		os.Remove(prefs)
 		d, err := localInstall(root, "blender", env)
 		if err != nil || len(d) != 1 || d[0].Msg != "extension enabled" {
 			t.Fatal(d, err)
