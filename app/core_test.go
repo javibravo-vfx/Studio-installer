@@ -399,13 +399,69 @@ func TestThisPC(t *testing.T) {
 	shelf := filepath.Join(env.Documents, "maya", "2025", "prefs", "shelves", mayaShelf)
 	firstRun := false
 	for _, d := range done {
-		if d.Label == "2026 shelf" && strings.Contains(d.Msg, "open Maya 2026 once") {
+		if d.Label == "2026" && strings.Contains(d.Msg, "open Maya 2026 once") {
 			firstRun = true
 		}
 	}
 	if !isFile(shelf) || isDir(filepath.Join(env.Documents, "maya", "2026")) || !firstRun || !strings.Contains(read(shelf), "studiotoolbar_maya.show()") {
 		t.Fatalf("maya shelf %+v", done)
 	}
+
+	// unticked versions: Maya 2025 left out → one MAYAVERSION line for 2026, 2025's shelf removed
+	skipHooks = map[string]bool{"maya:2025": true}
+	if _, err := localInstall(root, "maya", env); err != nil {
+		t.Fatal(err)
+	}
+	mod = read(filepath.Join(env.Documents, "maya", "modules", "StudioToolbar.mod"))
+	if strings.TrimSpace(mod) != "+ MAYAVERSION:2026 StudioToolbar 0.1.0 "+fwd(appDir(root, findApp("maya"))) || isFile(shelf) {
+		t.Fatalf("maya skip 2025: %q", mod)
+	}
+	for _, x := range mayaTargets(env, root) {
+		if (x.Label == "2025") != (x.State == "missing") {
+			t.Fatalf("maya targets after skip %+v", x)
+		}
+	}
+	skipHooks = map[string]bool{"maya:2025": true, "maya:2026": true}
+	localInstall(root, "maya", env)
+	if isFile(filepath.Join(env.Documents, "maya", "modules", "StudioToolbar.mod")) {
+		t.Fatal("maya: every version unticked, module still there")
+	}
+	skipHooks = map[string]bool{}
+	localInstall(root, "maya", env)
+
+	// Nuke: some versions → a block that checks the version; a line added by hand is commented out
+	touch(t, "", pf, "Nuke17.1v1", "Nuke17.1.exe")
+	menu2 := touch(t, "import x\nnuke.pluginAddPath(\"T:/.studio-toolbar/nuke\")\n", env.Home, ".nuke", "menu.py")
+	skipHooks = map[string]bool{"nuke:17.0": true}
+	if _, err := localInstall(root, "nuke", env); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(read(menu2), "# (versions chosen in Studio Installer) nuke.pluginAddPath") ||
+		!strings.Contains(read(init), `in ("17.1",):`) {
+		t.Fatalf("nuke skip: %q / %q", read(menu2), read(init))
+	}
+	for _, x := range nukeTargets(env, root) {
+		if (x.Label == "17.1") != (x.State == "installed") {
+			t.Fatalf("nuke targets after skip %+v", x)
+		}
+	}
+	skipHooks = map[string]bool{}
+	localInstall(root, "nuke", env)
+	if strings.Contains(read(init), "NUKE_VERSION") {
+		t.Fatalf("nuke all again: %q", read(init))
+	}
+	os.Remove(menu2)
+	os.RemoveAll(filepath.Join(pf, "Nuke17.1v1"))
+
+	// 3ds Max: 2025 unticked → its script removed, 2026 kept
+	skipHooks = map[string]bool{"max:2025": true}
+	localInstall(root, "max", env)
+	for _, x := range maxTargets(env, root) {
+		if (x.Label == "2025") != (x.State == "missing") {
+			t.Fatalf("max skip %+v", x)
+		}
+	}
+	skipHooks = map[string]bool{}
 
 	localInstall(root, "houdini", env)
 	var pk houPkg

@@ -13,11 +13,37 @@ type Settings struct {
 	AppsRoot    string            `json:"apps_root,omitempty"`
 	AppPaths    map[string]string `json:"app_paths,omitempty"`     // an app located by hand: its folder
 	NoAutoCheck bool              `json:"no_auto_check,omitempty"` // don't look at GitHub when the window opens
+	SkipHooks   []string          `json:"skip_hooks,omitempty"`    // versions not to hook, "maya:2025"
+}
+
+// skipHooks: program versions the user unticked — Install on this PC leaves them out.
+var skipHooks = map[string]bool{}
+
+func hookSkipped(dcc, label string) bool { return skipHooks[dcc+":"+label] }
+
+func setHookSkipped(dcc, label string, skip bool) {
+	st := loadSettings()
+	var out []string
+	for _, k := range st.SkipHooks {
+		if k != dcc+":"+label {
+			out = append(out, k)
+		}
+	}
+	if skip {
+		out = append(out, dcc+":"+label)
+	}
+	st.SkipHooks = out
+	saveSettings(st)
+	loadAppPaths()
 }
 
 // loadAppPaths: the apps located by hand (Locate…) — used by appDir / rootFor.
 func loadAppPaths() {
 	appPaths = map[string]string{}
+	skipHooks = map[string]bool{}
+	for _, k := range loadSettings().SkipHooks {
+		skipHooks[k] = true
+	}
 	for k, v := range loadSettings().AppPaths {
 		if v != "" {
 			appPaths[k] = v

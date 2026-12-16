@@ -1,5 +1,12 @@
 # Changelog — Studio Installer
 
+## 0.3.5
+- **Choose the versions**: under THIS PC each version found (Maya 2025, Maya 2026, 3ds Max 2027…) has its own
+  tick. Untick one and its hook comes out right away; Install on this PC and the automatic hooking leave it
+  out from then on (kept in the settings). Tick it again to hook it
+  - Maya: the module gets one MAYAVERSION line per ticked version; Nuke: the block in init.py checks the version
+  - A hook added by hand: Max's is renamed to .disabled, Nuke's line is commented out — asked first
+
 ## 0.3.4
 - **Check for updates didn't see a new version while GitHub's limit was reached**: it used the answer kept in
   the cache, from before the release. Under the limit it now also reads the release page (no limit) and, when

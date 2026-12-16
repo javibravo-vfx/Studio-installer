@@ -159,9 +159,18 @@ func pcSummary(r *row) (string, uintptr) {
 	if r.app.DCC == "" {
 		return "used by every toolbar", cDim
 	}
-	tl := ui.targets[r.app.DCC]
-	if len(tl) == 0 {
+	all := ui.targets[r.app.DCC]
+	if len(all) == 0 {
 		return "not on this PC", cDim
+	}
+	var tl []Target
+	for _, t := range all {
+		if !hookSkipped(t.DCC, t.Label) {
+			tl = append(tl, t)
+		}
+	}
+	if len(tl) == 0 {
+		return "every version unticked", cDim
 	}
 	var on []Target
 	other := false
@@ -177,9 +186,7 @@ func pcSummary(r *row) (string, uintptr) {
 	case len(on) == len(tl):
 		var labels []string
 		for _, t := range tl {
-			if t.Label != "module" {
-				labels = append(labels, strings.TrimSuffix(t.Label, " shelf"))
-			}
+			labels = append(labels, t.Label)
 		}
 		return "✓  " + strings.Join(labels, "  "), cOK
 	case len(on) > 0:
@@ -189,9 +196,7 @@ func pcSummary(r *row) (string, uintptr) {
 	}
 	var v []string
 	for _, t := range tl {
-		if t.Label != "module" {
-			v = append(v, strings.TrimSuffix(t.Label, " shelf"))
-		}
+		v = append(v, t.Label)
 	}
 	return "found " + strings.Join(v, ", ") + " · not hooked", cDim
 }
@@ -440,7 +445,7 @@ func updateDone(v any) {
 // needsHook: the program is on this PC and some version of it has no hook yet.
 func needsHook(dcc string) bool {
 	for _, t := range ui.targets[dcc] {
-		if t.State == "missing" {
+		if t.State == "missing" && !hookSkipped(t.DCC, t.Label) {
 			return true
 		}
 	}
@@ -487,6 +492,51 @@ func autoHook(apps []*App, before string) {
 		} else {
 			setStatus(msg, cOK)
 		}
+	})
+}
+
+// toggleHook: tick / untick one version of the selected toolbar's program — hooks it or takes the hook
+// out right away (when the toolbar is on the drive), and remembers it for Install on this PC.
+func toggleHook(i int) {
+	r := current()
+	if r == nil || r.app.DCC == "" || i < 0 || i >= len(ui.targets[r.app.DCC]) {
+		return
+	}
+	t := ui.targets[r.app.DCC][i]
+	skip := !hookSkipped(t.DCC, t.Label)
+	name := labelOfDCC(t.DCC) + " " + t.Label
+	if skip && strings.HasPrefix(t.Note, "added by hand") {
+		msg := "The toolbar is loaded in " + name + " by a hook added by hand:\n" + t.Path + "\n\n"
+		switch t.DCC {
+		case "max":
+			msg += "Turn it off? The file is renamed to .disabled (nothing is deleted)."
+		case "nuke":
+			msg += "That line loads it in every Nuke version. Comment it out so Studio Installer chooses the versions?"
+		default:
+			msg += "Studio Installer won't change it."
+		}
+		if !ask(ui.hwnd, "Studio Installer", msg) {
+			return
+		}
+	}
+	setHookSkipped(t.DCC, t.Label, skip)
+	if r.inst == nil { // not on the drive yet: just remembered
+		refreshLocal()
+		setStatus(name+" "+map[bool]string{true: "unticked", false: "ticked"}[skip]+" — used when the toolbar is installed", cOK)
+		return
+	}
+	drive, env, dcc := ui.root, ui.env, t.DCC
+	background(map[bool]string{true: "Taking the toolbar out of ", false: "Hooking the toolbar into "}[skip]+name+"…", func(progress progressFn) (any, error) {
+		return localInstall(drive, dcc, env)
+	}, func(v any) {
+		refreshLocal()
+		for _, d := range v.([]Done) {
+			if d.Label == t.Label {
+				setStatus(name+"  ·  "+d.Msg, cOK)
+				return
+			}
+		}
+		setStatus(name+"  ·  "+map[bool]string{true: "unticked", false: "hooked"}[skip], cOK)
 	})
 }
 
@@ -943,6 +993,10 @@ func act(a string) {
 		}
 	case a == "log":
 		openURL(filepath.Join(ui.root, metaDir, "install.log"))
+	case strings.HasPrefix(a, "hook:"):
+		var i int
+		fmt.Sscanf(a, "hook:%d", &i)
+		toggleHook(i)
 	case strings.HasPrefix(a, "chk:"):
 		var i int
 		fmt.Sscanf(a, "chk:%d", &i)
@@ -1268,7 +1322,14 @@ func paintDetails(dc uintptr, r *row, box rect) {
 	} else if tl := ui.targets[r.app.DCC]; len(tl) == 0 {
 		y += textWrap(dc, R(x, y, w, S(200)), r.app.Label+" isn't installed on this PC", cDim, fontUI, true)
 	} else {
-		for _, t := range tl {
+		y += textWrap(dc, R(x, y, w, S(200)), "Untick a version to leave it without the toolbar", cDim, fontSmall, true) + S(6)
+		for i, t := range tl {
+			skip := hookSkipped(t.DCC, t.Label)
+			cb := R(x, y+S(2), S(16), S(16))
+			checkbox(dc, cb, !skip)
+			addHit(R(x-S(2), y, S(20), S(20)), fmt.Sprintf("hook:%d", i), "Hook the toolbar into this version (untick: leave it out)", !ui.busy)
+			x += S(24)
+			w -= S(24)
 			sym, c := "—", cDim
 			note := t.Note
 			switch t.State {
@@ -1288,13 +1349,23 @@ func paintDetails(dc uintptr, r *row, box rect) {
 			case "unknown":
 				sym = "?"
 			}
+			lc := cFg
+			if skip {
+				sym, c, lc = "", cDim, cDim
+				note = "unticked — left without the toolbar"
+				if t.State == "installed" {
+					note = "unticked — still hooked (added by hand)"
+				}
+			}
 			text(dc, R(x, y, S(16), S(20)), sym, c, fontBold, dtLeft)
-			lbl := t.Label
+			lbl := labelOfDCC(t.DCC) + " " + t.Label
 			if note != "" {
 				lbl += "  ·  " + note
 			}
-			y += textWrap(dc, R(x+S(18), y+S(1), w-S(18), S(200)), lbl, cFg, fontUI, true)
+			y += textWrap(dc, R(x+S(18), y+S(1), w-S(18), S(200)), lbl, lc, fontUI, true)
 			y += textWrap(dc, R(x+S(18), y, w-S(18), S(200)), t.Path, cDim, fontSmall, true) + S(6)
+			x -= S(24)
+			w += S(24)
 		}
 	}
 	y += S(12)
