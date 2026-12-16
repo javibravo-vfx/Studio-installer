@@ -266,7 +266,13 @@ func checkGitHub() {
 		if lastVia == "curl" {
 			via = "  ·  via curl.exe"
 		}
+		if rateLimitReset.After(time.Now()) {
+			via = "  ·  GitHub's limit for this network until " + rateLimitReset.Format("15:04") + ": last known versions"
+		}
 		switch {
+		case len(res.remotes) == 0 && rateLimitReset.After(time.Now()):
+			setStatus("GitHub's limit for this network (60 checks an hour, shared by the studio) was reached — check again at "+
+				rateLimitReset.Format("15:04")+", or use Install from a file…", cWarn)
 		case len(res.remotes) == 0:
 			setStatus("Can't reach GitHub from this PC — select an app and use Install from a file… with its release ZIP", cErr)
 		case n > 0:
@@ -1169,7 +1175,7 @@ func paintDetails(dc uintptr, r *row, box rect) {
 			btn("unlocate", "Use the apps folder", "Forget the located folder: "+r.app.Label+" goes back to "+filepath.Join(ui.appsRoot, r.app.Folder), !ui.busy, false)
 		}
 	}
-	offline := r.rerr != ""
+	offline := r.rerr != "" && !strings.Contains(r.rerr, "limit")
 	btn("zip", "Install from a file…", "No internet here? Download the "+r.app.Label+" release ZIP on another machine and install it from the file", !ui.busy, offline)
 	y += S(28)
 	if offline {

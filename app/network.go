@@ -157,7 +157,7 @@ func available(a *App) (Remote, error) {
 		return Remote{}, err
 	}
 	name := strings.ReplaceAll(a.Asset, "{v}", base.Version)
-	r, ok := assets[name]
+	r, ok := assetOf(a.Repo, base, assets, name)
 	if !ok {
 		return Remote{}, fmt.Errorf("%s: release v%s has no %s", a.Label, base.Version, name)
 	}

@@ -146,7 +146,7 @@ func shortErr(err error) string {
 }
 
 func fetchJSON(url string, v any) error {
-	b, err := fetch(url)
+	b, err := apiGet(url)
 	if err != nil {
 		return err
 	}
@@ -156,6 +156,7 @@ func fetchJSON(url string, v any) error {
 // Remote: what GitHub has for an app.
 type Remote struct {
 	Version, Notes, URL string
+	Tag                 string
 	DownloadURL         string
 	Size                int64
 	SHA256              string
@@ -174,9 +175,19 @@ func latestRelease(repo string) (Remote, map[string]Remote, error) {
 		} `json:"assets"`
 	}
 	if err := fetchJSON(fmt.Sprintf("%s/repos/%s/releases/latest", apiBase, repo), &r); err != nil {
-		return Remote{}, nil, err
+		var rl *rateLimitError
+		if !errors.As(err, &rl) {
+			return Remote{}, nil, err
+		}
+		// the limit, and nothing cached: the tag from the release page; assets by name (nil map)
+		tag, terr := releaseTagFromPage(repo)
+		if terr != nil {
+			return Remote{}, nil, err
+		}
+		return Remote{Version: strings.TrimPrefix(tag, "v"), Tag: tag, URL: "https://github.com/" + repo + "/releases/tag/" + tag,
+			Notes: "(Release notes not shown: " + rl.Error() + ".)"}, nil, nil
 	}
-	base := Remote{Version: strings.TrimPrefix(r.Tag, "v"), Notes: r.Body, URL: r.HTML}
+	base := Remote{Version: strings.TrimPrefix(r.Tag, "v"), Tag: r.Tag, Notes: r.Body, URL: r.HTML}
 	assets := map[string]Remote{}
 	for _, a := range r.Assets {
 		x := base
@@ -190,6 +201,9 @@ func latestRelease(repo string) (Remote, map[string]Remote, error) {
 }
 
 func latestCommit(repo string) (Remote, error) {
+	if r, err := latestCommitAtom(repo, "main"); err == nil {
+		return r, nil
+	}
 	var info struct {
 		Branch string `json:"default_branch"`
 	}
@@ -268,4 +282,16 @@ func download(r Remote, progress func(done, total int64)) (string, error) {
 		}
 	}
 	return path, nil
+}
+
+// assetOf: the named asset of a release; when the assets weren't listed (the API limit), its
+// download URL by name (no size / sha256 to check — the ZIP is still checked when opened).
+func assetOf(repo string, base Remote, assets map[string]Remote, name string) (Remote, bool) {
+	if assets == nil {
+		r := base
+		r.DownloadURL = "https://github.com/" + repo + "/releases/download/" + base.Tag + "/" + name
+		return r, true
+	}
+	a, ok := assets[name]
+	return a, ok
 }

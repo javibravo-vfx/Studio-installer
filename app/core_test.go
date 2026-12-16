@@ -5,6 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -500,5 +504,49 @@ func TestSelfUpdateZip(t *testing.T) {
 	os.Remove(p)
 	if _, err := exeFromZip(mkzip(t, tmp, "x.zip", "", map[string]string{"a.txt": "a"})); err == nil {
 		t.Fatal("zip without the exe")
+	}
+}
+
+func TestAPICacheAndLimit(t *testing.T) {
+	cachePath = filepath.Join(t.TempDir(), "cache.json")
+	cacheData = nil
+	mode := "ok"
+	hits := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		switch {
+		case mode == "limit":
+			w.Header().Set("X-RateLimit-Remaining", "0")
+			w.Header().Set("X-RateLimit-Reset", fmt.Sprint(time.Now().Add(30*time.Minute).Unix()))
+			w.WriteHeader(403)
+		case r.Header.Get("If-None-Match") == `"v1"`:
+			w.WriteHeader(304)
+		default:
+			w.Header().Set("ETag", `"v1"`)
+			w.Write([]byte(`{"tag_name": "v1.0.0"}`))
+		}
+	}))
+	defer srv.Close()
+	b, err := apiGet(srv.URL + "/a")
+	if err != nil || !strings.Contains(string(b), "v1.0.0") {
+		t.Fatal(string(b), err)
+	}
+	cacheData = nil // as if the window was opened again: read from disk
+	b, err = apiGet(srv.URL + "/a")
+	if err != nil || !strings.Contains(string(b), "v1.0.0") {
+		t.Fatal("304 → cached body", string(b), err)
+	}
+	mode = "limit"
+	b, err = apiGet(srv.URL + "/a")
+	if err != nil || !strings.Contains(string(b), "v1.0.0") || rateLimitReset.Before(time.Now()) {
+		t.Fatal("limit with cache → cached body", err)
+	}
+	_, err = apiGet(srv.URL + "/never-cached")
+	var rl *rateLimitError
+	if !errors.As(err, &rl) || !strings.Contains(err.Error(), "try again at") {
+		t.Fatalf("limit without cache: %v", err)
+	}
+	if hits != 4 {
+		t.Fatalf("hits %d", hits)
 	}
 }

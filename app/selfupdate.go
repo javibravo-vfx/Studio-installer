@@ -25,7 +25,7 @@ func checkSelf() (*Remote, error) {
 	if !isNewer(base.Version, Version) {
 		return nil, nil
 	}
-	a, ok := assets[strings.ReplaceAll(selfZip, "{v}", base.Version)]
+	a, ok := assetOf(Repo, base, assets, strings.ReplaceAll(selfZip, "{v}", base.Version))
 	if !ok {
 		return nil, nil
 	}
