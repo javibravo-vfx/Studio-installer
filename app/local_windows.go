@@ -2,6 +2,7 @@ package main
 
 import (
 	"path/filepath"
+	"strings"
 	"syscall"
 	"unsafe"
 )
@@ -66,4 +67,50 @@ func setRootEnv(root string) (bool, error) {
 	env, _ := syscall.UTF16PtrFromString("Environment")
 	syscall.NewLazyDLL("user32.dll").NewProc("SendMessageTimeoutW").Call(0xFFFF, 0x1A, 0, uintptr(unsafe.Pointer(env)), 2, 2000, 0)
 	return true, nil
+}
+
+// blenderFromSystem: the blender.exe Windows opens .blend files with (and the App Paths entry).
+func blenderFromSystem() []string {
+	var out []string
+	for _, k := range []struct {
+		root syscall.Handle
+		path string
+	}{
+		{syscall.HKEY_CLASSES_ROOT, `blendfile\shell\open\command`},
+		{syscall.HKEY_LOCAL_MACHINE, `SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\blender.exe`},
+		{syscall.HKEY_CURRENT_USER, `SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\blender.exe`},
+	} {
+		if v := regDefault(k.root, k.path); v != "" {
+			v = strings.TrimSpace(v)
+			if strings.HasPrefix(v, `"`) {
+				if i := strings.Index(v[1:], `"`); i >= 0 {
+					v = v[1 : i+1]
+				}
+			} else if i := strings.Index(strings.ToLower(v), ".exe"); i >= 0 {
+				v = v[:i+4]
+			}
+			if strings.EqualFold(filepath.Base(v), "blender.exe") || strings.EqualFold(filepath.Base(v), "blender-launcher.exe") {
+				out = append(out, filepath.Join(filepath.Dir(v), "blender.exe"))
+			}
+		}
+	}
+	return out
+}
+
+func regDefault(root syscall.Handle, path string) string {
+	var key syscall.Handle
+	p, _ := syscall.UTF16PtrFromString(path)
+	if syscall.RegOpenKeyEx(root, p, 0, syscall.KEY_READ, &key) != nil {
+		return ""
+	}
+	defer syscall.RegCloseKey(key)
+	var typ, size uint32
+	if syscall.RegQueryValueEx(key, nil, nil, &typ, nil, &size) != nil || size == 0 {
+		return ""
+	}
+	buf := make([]uint16, size/2+1)
+	if syscall.RegQueryValueEx(key, nil, nil, &typ, (*byte)(unsafe.Pointer(&buf[0])), &size) != nil {
+		return ""
+	}
+	return syscall.UTF16ToString(buf)
 }

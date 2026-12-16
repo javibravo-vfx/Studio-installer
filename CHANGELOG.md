@@ -4,6 +4,14 @@
 - **Check for updates didn't see a new version while GitHub's limit was reached**: it used the answer kept in
   the cache, from before the release. Under the limit it now also reads the release page (no limit) and, when
   that shows a newer release, offers it — for Studio Installer itself and for every app
+- **Finds the hooks you made by hand**: Nuke's `menu.py` (not only `init.py`) and `NUKE_PATH`; 3ds Max's own
+  `scripts\Startup` in Program Files (and any startup script that loads the toolbar). They're left as they are;
+  one pointing to another folder is pointed to this drive. Uninstall never deletes a hook made by hand
+- **Blender found wherever it is**: any folder in Program Files, Steam, LocalAppData\Programs, and the one
+  Windows opens .blend files with. Whether it's hooked is read from Blender's preferences — no need to start it
+- **Hooks by itself**: after a toolbar is updated or installed on the drive, it's hooked into the programs on
+  this PC that don't have it yet
+- The list says "found 2027 · not hooked" instead of "not installed" when the program is there but not hooked
 
 ## 0.3.3
 - **Locate… finds the others too**: after locating an app, VFX Explorer / Photo Lite Fast / 3D Lite Fast next to

@@ -186,14 +186,14 @@ func pcSummary(r *row) (string, uintptr) {
 		return fmt.Sprintf("partly · %d of %d", len(on), len(tl)), cWarn
 	case other:
 		return "points to another drive", cWarn
-	case r.app.DCC == "blender":
-		var v []string
-		for _, t := range tl {
-			v = append(v, t.Label)
-		}
-		return "found " + strings.Join(v, ", "), cDim
 	}
-	return "not installed", cDim
+	var v []string
+	for _, t := range tl {
+		if t.Label != "module" {
+			v = append(v, strings.TrimSuffix(t.Label, " shelf"))
+		}
+	}
+	return "found " + strings.Join(v, ", ") + " · not hooked", cDim
 }
 
 func ghText(r *row) (string, uintptr) {
@@ -405,6 +405,13 @@ func updateDone(v any) {
 			}
 		}
 	}
+	// the toolbars just put on the drive: hook them here too where their program has no hook yet
+	var hook []*App
+	for _, x := range res {
+		if x.err == nil && x.app.DCC != "" && needsHook(x.app.DCC) {
+			hook = append(hook, x.app)
+		}
+	}
 	where := "Updated"
 	switch {
 	case drive && !pc:
@@ -425,6 +432,62 @@ func updateDone(v any) {
 	default:
 		setStatus(msg, cOK)
 	}
+	if len(hook) > 0 {
+		autoHook(hook, msg)
+	}
+}
+
+// needsHook: the program is on this PC and some version of it has no hook yet.
+func needsHook(dcc string) bool {
+	for _, t := range ui.targets[dcc] {
+		if t.State == "missing" {
+			return true
+		}
+	}
+	return false
+}
+
+// autoHook: hooks toolbars into this PC's programs without asking (the installer's own files only).
+func autoHook(apps []*App, before string) {
+	drive, env := ui.root, ui.env
+	type hres struct {
+		a    *App
+		done []Done
+		err  error
+	}
+	background("Hooking into the programs on this PC…", func(progress progressFn) (any, error) {
+		var out []hres
+		for i, a := range apps {
+			progress(i, len(apps), "Hooking "+a.Label+" into this PC…")
+			d, err := localInstall(drive, a.DCC, env)
+			out = append(out, hres{a, d, err})
+		}
+		setRootEnv(drive)
+		return out, nil
+	}, func(v any) {
+		refreshLocal()
+		var ok, bad []string
+		for _, x := range v.([]hres) {
+			if x.err != nil {
+				bad = append(bad, x.a.Label+": "+x.err.Error())
+				continue
+			}
+			var l []string
+			for _, d := range x.done {
+				l = append(l, d.Label)
+			}
+			ok = append(ok, labelOfDCC(x.a.DCC)+" "+strings.Join(l, ", "))
+		}
+		msg := before
+		if len(ok) > 0 {
+			msg += "  ·  hooked into " + strings.Join(ok, "  ·  ") + " — restart the program to load it"
+		}
+		if len(bad) > 0 {
+			setStatus(msg+"  ·  "+strings.Join(bad, "  ·  "), cWarn)
+		} else {
+			setStatus(msg, cOK)
+		}
+	})
 }
 
 func installLocal() {
