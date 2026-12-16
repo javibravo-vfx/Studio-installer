@@ -480,4 +480,8 @@ func openURL(url string) {
 	call(shell, "ShellExecuteW", 0, u("open"), u(url), 0, 0, 1)
 }
 
-func runtimeKeep(v any) { runtime.KeepAlive(v) }
+type lazyDLL struct{ d *syscall.LazyDLL }
+
+func syscallDLL(name string) lazyDLL { return lazyDLL{syscall.NewLazyDLL(name)} }
+
+func (l lazyDLL) call(name string, a ...uintptr) uintptr { return call(l.d, name, a...) }
