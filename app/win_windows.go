@@ -3,6 +3,8 @@ package main
 // Win32 / GDI helpers, in the style of Photo Lite Fast (no dependencies).
 
 import (
+	"runtime"
+	"strings"
 	"syscall"
 	"unsafe"
 )
@@ -247,13 +249,32 @@ func checkMark(dc uintptr, r rect, c uintptr) {
 }
 
 // ── dialogs ──────────────────────────────────────────────────────────────────
+//
+// A native dialog runs its own message loop: while it is open our window keeps painting, and
+// painting cycles the short-lived ptr()/u() pins. Everything a dialog points to is therefore kept
+// in locals and held with runtime.KeepAlive until the dialog returns (Locate… crashed without it).
+
+func wstr(s string) []uint16 { w, _ := syscall.UTF16FromString(s); return w }
+
+// dlgPin: what an open dialog points to. Storing it here also puts it on the heap: a struct on
+// the goroutine's stack could move while the dialog's loop calls back into our window procedure.
+var dlgPin []any
 
 func ask(h uintptr, title, msg string) bool {
-	return call(user, "MessageBoxW", h, u(msg), u(title), 0x4|0x20) == 6 // MB_YESNO|MB_ICONQUESTION → IDYES
+	t, m := wstr(title), wstr(msg)
+	dlgPin = []any{t, m}
+	r := call(user, "MessageBoxW", h, uintptr(unsafe.Pointer(&m[0])), uintptr(unsafe.Pointer(&t[0])), 0x4|0x20)
+	runtime.KeepAlive(t)
+	runtime.KeepAlive(m)
+	return r == 6 // MB_YESNO|MB_ICONQUESTION → IDYES
 }
 
 func tell(h uintptr, title, msg string) {
-	call(user, "MessageBoxW", h, u(msg), u(title), 0x40)
+	t, m := wstr(title), wstr(msg)
+	dlgPin = []any{t, m}
+	call(user, "MessageBoxW", h, uintptr(unsafe.Pointer(&m[0])), uintptr(unsafe.Pointer(&t[0])), 0x40)
+	runtime.KeepAlive(t)
+	runtime.KeepAlive(m)
 }
 
 type browseInfo struct {
@@ -266,8 +287,13 @@ type browseInfo struct {
 func pickFolder(h uintptr, title string) string {
 	call(ole, "CoInitializeEx", 0, 2)
 	buf := make([]uint16, 260)
-	bi := browseInfo{Owner: h, Display: uintptr(unsafe.Pointer(&buf[0])), Title: u(title), Flags: 0x41 | 0x200}
-	pidl := call(shell, "SHBrowseForFolderW", ptr(&bi))
+	t := wstr(title)
+	bi := &browseInfo{Owner: h, Display: uintptr(unsafe.Pointer(&buf[0])), Title: uintptr(unsafe.Pointer(&t[0])), Flags: 0x41 | 0x200}
+	dlgPin = []any{bi, buf, t}
+	pidl := call(shell, "SHBrowseForFolderW", uintptr(unsafe.Pointer(bi)))
+	runtime.KeepAlive(bi)
+	runtime.KeepAlive(t)
+	runtime.KeepAlive(buf)
 	if pidl == 0 {
 		return ""
 	}
@@ -292,15 +318,26 @@ type openFileName struct {
 	Reserved2, FlagsEx                           uint32
 }
 
-// pickZips: release ZIPs, filtered by pattern first (e.g. VFXExplorer_*_Windows_x64_Portable.zip).
-func pickZips(h uintptr, dir, label, pattern string) []string {
+// openFile: the Open dialog; filter is "label\x00pattern\x00…". Returns the selected path(s).
+func openFile(h uintptr, title, filter, dir string, multi bool) []string {
 	buf := make([]uint16, 65536)
-	filter := syscall.StringToUTF16(label + "\x00" + pattern + "\x00ZIP (*.zip)\x00*.zip\x00\x00")
-	o := openFileName{Owner: h, Filter: uintptr(unsafe.Pointer(&filter[0])), File: uintptr(unsafe.Pointer(&buf[0])),
-		MaxFile: uint32(len(buf)), Title: u("Install from a file"), InitialDir: u(dir),
+	f, _ := syscall.UTF16FromString(strings.TrimRight(filter, "\x00"))
+	f = append(f, 0) // double NUL at the end
+	t, d := wstr(title), wstr(dir)
+	o := &openFileName{Owner: h, Filter: uintptr(unsafe.Pointer(&f[0])), File: uintptr(unsafe.Pointer(&buf[0])),
+		MaxFile: uint32(len(buf)), Title: uintptr(unsafe.Pointer(&t[0])), InitialDir: uintptr(unsafe.Pointer(&d[0])),
 		Flags: 0x80000 | 0x1000 | 0x800 | 0x02000000} // explorer, file must exist, path must exist, no recent
-	o.Size = uint32(unsafe.Sizeof(o))
-	if call(comdlg, "GetOpenFileNameW", ptr(&o)) == 0 {
+	if multi {
+		o.Flags |= 0x200
+	}
+	o.Size = uint32(unsafe.Sizeof(*o))
+	dlgPin = []any{o, buf, f, t, d}
+	r := call(comdlg, "GetOpenFileNameW", uintptr(unsafe.Pointer(o)))
+	runtime.KeepAlive(o)
+	runtime.KeepAlive(f)
+	runtime.KeepAlive(t)
+	runtime.KeepAlive(d)
+	if r == 0 {
 		return nil
 	}
 	var parts []string
@@ -314,27 +351,57 @@ func pickZips(h uintptr, dir, label, pattern string) []string {
 			start = i + 1
 		}
 	}
-	if len(parts) == 1 {
+	if len(parts) <= 1 {
 		return parts
 	}
 	var out []string
-	for _, f := range parts[1:] {
-		out = append(out, parts[0]+`\`+f)
+	for _, p := range parts[1:] {
+		out = append(out, parts[0]+`\`+p)
 	}
 	return out
 }
 
+// pickZips: release ZIPs, filtered by pattern first (e.g. VFXExplorer_*_Windows_x64_Portable.zip).
+func pickZips(h uintptr, dir, label, pattern string) []string {
+	return openFile(h, "Install from a file", label+"\x00"+pattern+"\x00ZIP (*.zip)\x00*.zip\x00", dir, false)
+}
+
 // pickExe: one file, the exe named name.
 func pickExe(h uintptr, title, name, dir string) string {
-	buf := make([]uint16, 32768)
-	filter := syscall.StringToUTF16(name + "\x00" + name + "\x00Programs (*.exe)\x00*.exe\x00\x00")
-	o := openFileName{Owner: h, Filter: uintptr(unsafe.Pointer(&filter[0])), File: uintptr(unsafe.Pointer(&buf[0])),
-		MaxFile: uint32(len(buf)), Title: u(title), InitialDir: u(dir), Flags: 0x80000 | 0x1000 | 0x800 | 0x02000000}
-	o.Size = uint32(unsafe.Sizeof(o))
-	if call(comdlg, "GetOpenFileNameW", ptr(&o)) == 0 {
+	r := openFile(h, title, name+"\x00"+name+"\x00Programs (*.exe)\x00*.exe\x00", dir, false)
+	if len(r) == 0 {
 		return ""
 	}
-	return syscall.UTF16ToString(buf)
+	return r[0]
+}
+
+// popupMenu: a native menu at x, y (screen); items "" = separator, "*text" = checked,
+// "-text" = greyed. Returns the 1-based index of the chosen item, 0 if none.
+func popupMenu(h uintptr, x, y int, items []string) int {
+	m := call(user, "CreatePopupMenu")
+	defer call(user, "DestroyMenu", m)
+	var pins []any
+	for i, it := range items {
+		if it == "" {
+			call(user, "AppendMenuW", m, 0x800, 0, 0)
+			continue
+		}
+		flags := uintptr(0)
+		switch it[0] {
+		case '*':
+			flags, it = 0x8, it[1:]
+		case '-':
+			flags, it = 0x1, it[1:]
+		}
+		w := wstr(it)
+		pins = append(pins, w)
+		call(user, "AppendMenuW", m, flags, uintptr(i+1), uintptr(unsafe.Pointer(&w[0])))
+	}
+	dlgPin = pins
+	call(user, "SetForegroundWindow", h)
+	r := call(user, "TrackPopupMenu", m, 0x100|0x8, n(x), n(y), 0, h, 0) // RETURNCMD | RIGHTALIGN
+	runtime.KeepAlive(pins)
+	return int(r)
 }
 
 func openURL(url string) {

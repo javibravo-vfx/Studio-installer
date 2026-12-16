@@ -8,10 +8,11 @@
 
 | Windows | Download |
 | :--- | :--- |
-| Windows 10 / 11 | **[Download StudioInstaller.exe](https://github.com/javibravo-vfx/Studio-installer/releases/latest)** |
+| Windows 10 / 11 | **[Download StudioInstaller_…_Windows_x64_Portable.zip](https://github.com/javibravo-vfx/Studio-installer/releases/latest)** |
 
-Portable, about 7 MB, nothing to install: put it anywhere (e.g. `T:\.studio-toolbar\`) and run it.
-Windows may show SmartScreen the first time (unsigned): *More info ▸ Run anyway*. It updates itself.
+Portable, about 7 MB, nothing to install: unzip it anywhere (e.g. `T:\.studio-toolbar\`) and run
+`StudioInstaller\StudioInstaller.exe`. Windows may show SmartScreen the first time (unsigned): *More info ▸ Run anyway*.
+It updates itself (⚙ ▸ Check for updates).
 
 ## What it installs
 
