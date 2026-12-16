@@ -1329,7 +1329,7 @@ func paintDetails(dc uintptr, r *row, box rect) {
 			checkbox(dc, cb, !skip)
 			addHit(R(x-S(2), y, S(20), S(20)), fmt.Sprintf("hook:%d", i), "Hook the toolbar into this version (untick: leave it out)", !ui.busy)
 			x += S(24)
-			w -= S(24)
+			w -= S(28) // the long paths wrap at \ — keep them off the panel's edge
 			sym, c := "—", cDim
 			note := t.Note
 			switch t.State {
@@ -1365,7 +1365,7 @@ func paintDetails(dc uintptr, r *row, box rect) {
 			y += textWrap(dc, R(x+S(18), y+S(1), w-S(18), S(200)), lbl, lc, fontUI, true)
 			y += textWrap(dc, R(x+S(18), y, w-S(18), S(200)), t.Path, cDim, fontSmall, true) + S(6)
 			x -= S(24)
-			w += S(24)
+			w += S(28)
 		}
 	}
 	y += S(12)
