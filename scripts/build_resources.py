@@ -40,9 +40,9 @@ def version_info(version, parts):
     a, b, c, d = parts
     ms, ls = (a << 16) | b, (c << 16) | d
     fixed = struct.pack("<13I", 0xFEEF04BD, 0x10000, ms, ls, ms, ls, 0x3F, 0, 0x40004, 1, 0, 0, 0)
-    fields = {"CompanyName": "Javi Bravo", "FileDescription": "Studio Toolbar Installer",
-              "FileVersion": ".".join(map(str, parts)), "InternalName": "StudioToolbarInstaller",
-              "OriginalFilename": "StudioToolbarInstaller.exe", "ProductName": "Studio Toolbar Installer",
+    fields = {"CompanyName": "Javi Bravo", "FileDescription": "Studio Installer",
+              "FileVersion": ".".join(map(str, parts)), "InternalName": "StudioInstaller",
+              "OriginalFilename": "StudioInstaller.exe", "ProductName": "Studio Installer",
               "ProductVersion": version}
     strings = block("StringFileInfo", kind=1, children=[block("040904B0", kind=1, children=[
         block(k, utf16(v), kind=1) for k, v in fields.items()])])

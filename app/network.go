@@ -108,6 +108,9 @@ func installedOn(root string, a *App) *Installed {
 	if st, err := os.Stat(d); err != nil || !st.IsDir() {
 		return nil
 	}
+	if a.PC {
+		return installedApp(root, a)
+	}
 	if s := readStamp(root, a); s != nil {
 		return &Installed{s.Version, s.Date, s.By, true}
 	}
@@ -246,7 +249,20 @@ var zipNameRe = regexp.MustCompile(`(?i)^StudioToolbar-([a-z]+)-(.+?)(?: ?\(\d+\
 // identifyZip: app key and version from a release zip downloaded by hand.
 func identifyZip(p string) (string, string, bool) {
 	p = strings.ReplaceAll(p, `\`, "/")
-	m := zipNameRe.FindStringSubmatch(path.Base(p))
+	base := path.Base(p)
+	for i := range Apps {
+		a := &Apps[i]
+		if a.Asset == "" {
+			continue
+		}
+		parts := strings.SplitN(a.Asset, "{v}", 2)
+		re := regexp.MustCompile(`(?i)^` + regexp.QuoteMeta(parts[0]) + `(.+?)` + regexp.QuoteMeta(strings.TrimSuffix(parts[1], ".zip")) +
+			`(?: ?\(\d+\))?\.zip$`)
+		if m := re.FindStringSubmatch(base); m != nil {
+			return a.Key, m[1], true
+		}
+	}
+	m := zipNameRe.FindStringSubmatch(base)
 	if m == nil {
 		return "", "", false
 	}
@@ -326,6 +342,9 @@ func installZip(root string, a *App, zipPath, version string, progress progressF
 		return nil, err
 	}
 	dest := appDir(root, a)
+	if a.PC && a.Exe != "" && fileInUse(filepath.Join(dest, a.Exe)) {
+		return nil, fmt.Errorf("%s is open — close it and try again", a.Label)
+	}
 	old := map[string]string{}
 	if s := readStamp(root, a); s != nil && s.Files != nil {
 		old = s.Files

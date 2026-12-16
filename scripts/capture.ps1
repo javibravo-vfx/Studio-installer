@@ -1,5 +1,5 @@
 # Opens the real exe on the Windows runner and saves a screenshot of its window (PrintWindow).
-param([string]$Exe, [string]$Root, [string]$Out, [int]$Wait = 15)
+param([string]$Exe, [string]$Root, [string]$AppsRoot, [string]$Out, [int]$Wait = 15)
 Add-Type -ReferencedAssemblies System.Drawing @"
 using System; using System.Drawing; using System.Runtime.InteropServices;
 public static class Shot {
@@ -17,7 +17,7 @@ public static class Shot {
   }
 }
 "@
-$p = Start-Process -FilePath $Exe -ArgumentList @("--root", $Root) -PassThru
+$p = Start-Process -FilePath $Exe -ArgumentList @("--root", $Root, "--apps-root", $AppsRoot) -PassThru
 $h = [IntPtr]::Zero
 for ($i = 0; $i -lt 40 -and $h -eq [IntPtr]::Zero; $i++) { Start-Sleep -Milliseconds 500; $p.Refresh(); $h = $p.MainWindowHandle }
 if ($h -eq [IntPtr]::Zero) { throw "no window" }

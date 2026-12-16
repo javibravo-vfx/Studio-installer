@@ -1,33 +1,38 @@
 <div align="center">
-  <img src="assets/icon256.png" width="96" alt="Studio Toolbar Installer logo">
-  <h1>Studio Toolbar Installer</h1>
-  <p><strong>Installs and updates every Studio Toolbar — for the whole studio and on each PC — in one window.</strong></p>
+  <img src="assets/icon256.png" width="96" alt="Studio Installer logo">
+  <h1>Studio Installer</h1>
+  <p><strong>Installs and updates the Studio Toolbars for the whole studio, and VFX Explorer, Photo Lite Fast and 3D Lite Fast on each PC — in one window.</strong></p>
 </div>
 
 ## Download
 
 | Windows | Download |
 | :--- | :--- |
-| Windows 10 / 11 | **[Download StudioToolbarInstaller.exe](https://github.com/javibravo-vfx/StudioToolbar-installer/releases/latest)** |
+| Windows 10 / 11 | **[Download StudioInstaller.exe](https://github.com/javibravo-vfx/StudioToolbar-installer/releases/latest)** |
 
 Portable, about 7 MB, nothing to install: put it anywhere (e.g. `T:\.studio-toolbar\`) and run it.
 Windows may show SmartScreen the first time (unsigned): *More info ▸ Run anyway*. It updates itself.
 
-**Part of Studio Toolbar** — for [3ds Max](https://github.com/javibravo-vfx/StudioToolbar-max), [Nuke](https://github.com/javibravo-vfx/StudioToolbar-nuke), [Maya](https://github.com/javibravo-vfx/StudioToolbar-maya), [Houdini](https://github.com/javibravo-vfx/StudioToolbar-houdini) and [Blender](https://github.com/javibravo-vfx/StudioToolbar-blender).
+## What it installs
+
+| | Where | |
+| :--- | :--- | :--- |
+| **Studio Toolbar** for [3ds Max](https://github.com/javibravo-vfx/StudioToolbar-max), [Nuke](https://github.com/javibravo-vfx/StudioToolbar-nuke), [Maya](https://github.com/javibravo-vfx/StudioToolbar-maya), [Houdini](https://github.com/javibravo-vfx/StudioToolbar-houdini), [Blender](https://github.com/javibravo-vfx/StudioToolbar-blender) + [shared library](https://github.com/javibravo-vfx/StudioToolbar-shared) | the studio drive, once for everyone | hooked into every version of each program found on a PC |
+| [**VFX Explorer**](https://github.com/javibravo-vfx/VFX-Explorer), [**Photo Lite Fast**](https://github.com/javibravo-vfx/PhotoLiteFast), [**3D Lite Fast**](https://github.com/javibravo-vfx/3DLiteFast) | each PC (`%LOCALAPPDATA%\Programs\StudioTools`, or your folder) | Start menu ▸ Studio Tools; their data stays theirs |
 
 ## Features
 
-- **Update the studio drive** — the toolbars live in one folder every PC reads (`T:\.studio-toolbar` or yours); see what's there vs GitHub and update in one click.
-- **Install on this PC** — hooks the toolbars into every version of 3ds Max, Nuke, Maya, Houdini and Blender found on the machine, and takes them out again.
-- **Never touches your files** — your own scripts, HDRIs and edited presets stay; only what the installer put there is replaced.
+- **One look at everything** — the version installed, the one on GitHub and what this PC has, side by side; new ones come ticked.
+- **Update** — the ticked ones in one click: toolbars on the studio drive (every PC gets them), apps on this PC.
+- **Never touches your files** — your scripts, HDRIs, edited presets and the apps' settings and workspaces stay; only what the installer put there is replaced.
 - **Rollback** — the version before the last update, back in one click.
 - **Works without internet** — install release ZIPs downloaded on another machine; and if only some programs may go online, it downloads through Windows' `curl.exe`.
-- **Scheduled updates** — `StudioToolbarInstaller.exe --update` for a Windows scheduled task.
+- **Scheduled updates** — `StudioInstaller.exe --update` for a Windows scheduled task.
 - **Small and fast** — a single ~7 MB exe in Go, the same way as Photo Lite Fast.
 
 ## Screenshot
 
-![Studio Toolbar Installer](docs/screenshot.png)
+![Studio Installer](docs/screenshot.png)
 
 ---
 

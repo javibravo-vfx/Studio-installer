@@ -9,7 +9,8 @@ import (
 )
 
 type Settings struct {
-	Root string `json:"root,omitempty"`
+	Root     string `json:"root,omitempty"`
+	AppsRoot string `json:"apps_root,omitempty"`
 }
 
 var settingsPath = func() string {

@@ -397,3 +397,58 @@ func TestThisPC(t *testing.T) {
 		t.Fatalf("empty drive: %v", err)
 	}
 }
+
+func TestPCApps(t *testing.T) {
+	for _, c := range []struct{ in, k, v string }{
+		{`C:\dl\VFXExplorer_0.69.3_Windows_x64_Portable.zip`, "vfxexplorer", "0.69.3"},
+		{"PhotoLiteFast_0.42.0_Windows_x64_Portable (1).zip", "photolitefast", "0.42.0"},
+		{"3DLiteFast-v0.5.8-win64.zip", "3dlitefast", "0.5.8"},
+		{"StudioToolbar-max-2.22.0.zip", "max", "2.22.0"},
+	} {
+		if k, v, ok := identifyZip(c.in); !ok || k != c.k || v != c.v {
+			t.Errorf("identify %s: %s %s %v", c.in, k, v, ok)
+		}
+	}
+	tmp := t.TempDir()
+	apps := filepath.Join(tmp, "StudioTools")
+	a := findApp("vfxexplorer")
+	if rootFor(a, "T:", apps) != apps || rootFor(findApp("max"), "T:", apps) != "T:" {
+		t.Fatal("rootFor")
+	}
+	z := mkzip(t, tmp, "VFXExplorer_0.69.2_Windows_x64_Portable.zip", "VFXExplorer",
+		map[string]string{"VFXExplorer.exe": "exe 1", "_internal/lib.dll": "dll", "README.md": "r"})
+	if _, err := installZip(apps, a, z, "0.69.2", nil); err != nil {
+		t.Fatal(err)
+	}
+	d := appDir(apps, a)
+	if in := installedOn(apps, a); in == nil || in.Version != "0.69.2" || !isFile(filepath.Join(d, "VFXExplorer.exe")) {
+		t.Fatalf("installed %+v", in)
+	}
+	if backupInfo(apps, a) != nil {
+		t.Fatal("first install: no rollback")
+	}
+	// the app updates itself and records it
+	os.MkdirAll(filepath.Join(d, "VFXExplorer_data", "update"), 0o755)
+	os.WriteFile(filepath.Join(d, "VFXExplorer_data", "workspaces.json"), []byte("{}"), 0o644)
+	later := time.Now().Add(time.Minute)
+	st := filepath.Join(d, "VFXExplorer_data", "update", "state.json")
+	os.WriteFile(st, []byte(`{"status": "ok", "version": "0.69.3"}`), 0o644)
+	os.Chtimes(st, later, later)
+	if in := installedOn(apps, a); in.Version != "0.69.3" || in.By != "the app itself" {
+		t.Fatalf("self-updated %+v", in)
+	}
+	if in := installedOn(apps, findApp("photolitefast")); in != nil {
+		t.Fatal("not installed = nil")
+	}
+	kept, err := uninstallApp(apps, a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if isFile(filepath.Join(d, "VFXExplorer.exe")) || isDir(filepath.Join(d, "_internal")) ||
+		read(filepath.Join(d, "VFXExplorer_data", "workspaces.json")) != "{}" || len(kept) != 1 || kept[0] != "VFXExplorer_data" {
+		t.Fatalf("uninstall kept %v", kept)
+	}
+	if _, err := uninstallApp(apps, findApp("3dlitefast")); err == nil {
+		t.Fatal("uninstall without stamp must refuse")
+	}
+}

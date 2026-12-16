@@ -8,12 +8,17 @@ package main
 //	VersionFile:    fallback when there is no install stamp: a file with VERSION = "x.y.z"
 //	KeepEdited:     paths where a file the user edited is kept on update
 //	DCC:            the program this toolbar is hooked into on a PC (local.go)
+//	PC:             a standalone app installed on each PC (<apps folder>\<Folder>), not on the drive:
+//	                it keeps its data next to its exe, which can't be shared between users
+//	Exe:            its exe (version read from it, Start menu shortcut, "open")
 type App struct {
 	Key, Label, Repo, Folder string
 	Kind, Asset, ZipPrefix   string
 	VersionFile              string
 	KeepEdited               []string
 	DCC                      string
+	PC                       bool
+	Exe                      string
 }
 
 var Apps = []App{
@@ -29,6 +34,12 @@ var Apps = []App{
 		Asset: "StudioToolbar-houdini-{v}.zip", ZipPrefix: "StudioToolbar-houdini", VersionFile: "scripts/python/studiotoolbar_houdini.py", DCC: "houdini"},
 	{Key: "blender", Label: "Blender", Repo: "javibravo-vfx/StudioToolbar-blender", Folder: "blender/studio_toolbar", Kind: "release",
 		Asset: "StudioToolbar-blender-{v}.zip", ZipPrefix: "", VersionFile: "__init__.py", DCC: "blender"},
+	{Key: "vfxexplorer", Label: "VFX Explorer", Repo: "javibravo-vfx/VFX-Explorer", Folder: "VFXExplorer", Kind: "release",
+		Asset: "VFXExplorer_{v}_Windows_x64_Portable.zip", ZipPrefix: "VFXExplorer", PC: true, Exe: "VFXExplorer.exe"},
+	{Key: "photolitefast", Label: "Photo Lite Fast", Repo: "javibravo-vfx/PhotoLiteFast", Folder: "PhotoLiteFast", Kind: "release",
+		Asset: "PhotoLiteFast_{v}_Windows_x64_Portable.zip", ZipPrefix: "PhotoLiteFast", PC: true, Exe: "PhotoLiteFast.exe"},
+	{Key: "3dlitefast", Label: "3D Lite Fast", Repo: "javibravo-vfx/3DLiteFast", Folder: "3DLiteFast", Kind: "release",
+		Asset: "3DLiteFast-v{v}-win64.zip", ZipPrefix: "3DLiteFast", PC: true, Exe: "3DLiteFast.exe"},
 }
 
 func findApp(key string) *App {

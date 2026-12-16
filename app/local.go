@@ -24,9 +24,9 @@ import (
 )
 
 const defaultRoot = `T:\.studio-toolbar`
-const markBegin = "# >>> Studio Toolbar (installer) >>>"
+const markBegin = "# >>> Studio Toolbar (installer) >>>" // kept as is: finds blocks written by older versions
 const markEnd = "# <<< Studio Toolbar (installer) <<<"
-const msMark = "-- Installed by Studio Toolbar Installer"
+const msMark = "-- Installed by Studio Installer"
 const mayaShelf = "shelf_StudioToolbar.mel"
 
 // Env: where things are on this PC (overridable in tests).

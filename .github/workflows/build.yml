@@ -39,12 +39,12 @@ jobs:
           CGO_ENABLED: "0"
         run: |
           mkdir -p dist
-          go build -trimpath -ldflags="-s -w -H windowsgui" -o dist/StudioToolbarInstaller.exe ./app
+          go build -trimpath -ldflags="-s -w -H windowsgui" -o dist/StudioInstaller.exe ./app
           ls -la dist
       - uses: actions/upload-artifact@v4
         with:
-          name: StudioToolbarInstaller-${{ github.sha }}
-          path: dist/StudioToolbarInstaller.exe
+          name: StudioInstaller-${{ github.sha }}
+          path: dist/StudioInstaller.exe
 
   windows:
     needs: build
@@ -55,7 +55,7 @@ jobs:
           ref: ${{ github.ref }}
       - uses: actions/download-artifact@v4
         with:
-          name: StudioToolbarInstaller-${{ github.sha }}
+          name: StudioInstaller-${{ github.sha }}
           path: dist
       - name: Tests on Windows
         uses: actions/setup-go@v5
@@ -67,19 +67,25 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          $exe = "dist\StudioToolbarInstaller.exe"
+          $exe = "dist\StudioInstaller.exe"
           & $exe --version | Out-Host
           $root = "$env:RUNNER_TEMP\demo\.studio-toolbar"
           # an older Max from a ZIP (as with no internet), then the rest from GitHub
           gh release download v2.21.0 -R javibravo-vfx/StudioToolbar-max -p "*.zip" -D "$env:RUNNER_TEMP\zips"
           & $exe --zip "$env:RUNNER_TEMP\zips\StudioToolbar-max-2.21.0.zip" --root $root | Out-Host
           & $exe --update --apps shared,nuke,houdini --root $root | Out-Host
-          & $exe --status --root "$env:RUNNER_TEMP\demo\.studio-toolbar" | Out-Host
+          # the apps on "this PC" (a temp folder); an older 3D Lite Fast from a ZIP
+          $apps = "$env:RUNNER_TEMP\apps"
+          gh release download v0.5.7 -R javibravo-vfx/3DLiteFast -p "*.zip" -D "$env:RUNNER_TEMP\zips"
+          & $exe --zip "$env:RUNNER_TEMP\zips\3DLiteFast-v0.5.7-win64.zip" --apps-root $apps | Out-Host
+          & $exe --update --apps photolitefast --apps-root $apps | Out-Host
+          if (-not (Test-Path "$apps\PhotoLiteFast\PhotoLiteFast.exe")) { throw "Photo Lite Fast not installed" }
+          & $exe --status --root "$env:RUNNER_TEMP\demo\.studio-toolbar" --apps-root $apps | Out-Host
           if (-not (Test-Path "$env:RUNNER_TEMP\demo\.studio-toolbar\max\StudioToolbar-max.py")) { throw "max not installed" }
           Get-Content "$env:RUNNER_TEMP\demo\.studio-toolbar\.stinstaller\install.log" | Out-Host
       - name: Screenshot of the window
         shell: powershell
-        run: ./scripts/capture.ps1 -Exe "dist\StudioToolbarInstaller.exe" -Root "$env:RUNNER_TEMP\demo\.studio-toolbar" -Out "docs\screenshot.png"
+        run: ./scripts/capture.ps1 -Exe "dist\StudioInstaller.exe" -Root "$env:RUNNER_TEMP\demo\.studio-toolbar" -AppsRoot "$env:RUNNER_TEMP\apps" -Out "docs\screenshot.png"
       - name: Commit the screenshot (real window, real GitHub data)
         shell: bash
         run: |
@@ -103,5 +109,7 @@ jobs:
           awk -v v="$v" '$0 ~ "^## "v"$" {on=1; next} /^## / && on {exit} on' CHANGELOG.md > notes.md
           [ -s notes.md ] || echo "See the CHANGELOG." > notes.md
           cat .github/release-install.md >> notes.md
-          gh release create "v$v" dist/StudioToolbarInstaller.exe --repo "${{ github.repository }}" \
-            --target "${{ github.sha }}" --title "Studio Toolbar Installer $v" --notes-file notes.md
+          # the old name too, so 0.1 / 0.2 (Studio Toolbar Installer) find their update
+          cp dist/StudioInstaller.exe dist/StudioToolbarInstaller.exe
+          gh release create "v$v" dist/StudioInstaller.exe dist/StudioToolbarInstaller.exe --repo "${{ github.repository }}" \
+            --target "${{ github.sha }}" --title "Studio Installer $v" --notes-file notes.md

@@ -1,4 +1,20 @@
-# Changelog — Studio Toolbar Installer
+# Changelog — Studio Installer
+
+## 0.3.0
+- **Renamed Studio Installer** (the exe is `StudioInstaller.exe`; the release keeps a copy with the old name so
+  0.1 / 0.2 update themselves to it)
+- **Apps on this PC: VFX Explorer, Photo Lite Fast and 3D Lite Fast** — installed from their latest release
+  into one folder per PC (`%LOCALAPPDATA%\Programs\StudioTools` by default, side by side so VFX Explorer finds
+  Photo Lite Fast), with a Start menu shortcut (Studio Tools). Point the apps folder (click it above the list)
+  at where you already have them and they're picked up
+  - The version shown is the app's own — they update themselves too: read from the exe (Photo Lite Fast,
+    3D Lite Fast) or from VFX Explorer's update record
+  - Update / Rollback / Install from ZIP work for them too; an app that is open is left alone until you close it
+  - Uninstall removes the app's own files and its shortcut; its data (`VFXExplorer_data`…) stays
+- The window: two groups, **Studio Toolbars** (on the drive) and **Apps** (on this PC); the primary button is
+  **Update** (toolbars to the drive, apps to this PC); an app's details have an **Open** button
+- Command line: the apps too (`--apps vfxexplorer,photolitefast,3dlitefast`), `--apps-root <folder>`;
+  `--update` updates everything already installed
 
 ## 0.2.0
 - **Rewritten in Go with plain Win32, like Photo Lite Fast**: the exe goes from 34 MB to about 7 MB, opens

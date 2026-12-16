@@ -1,29 +1,38 @@
-# Studio Toolbar Installer — user guide
+# Studio Installer — user guide
 
-## Two places
+## Where things go
 
 | Where | What | Who does it |
 | :--- | :--- | :--- |
-| **Studio drive** — `T:\.studio-toolbar\` (or the folder you pick with **…**) | the toolbars themselves, one folder each: `shared`, `max`, `nuke`, `maya`, `houdini`, `blender` | once for the studio, by anyone who can write there |
-| **This PC** | a small hook in each program so it loads the toolbar from the drive | once per PC and user |
+| **Studio drive** — `T:\.studio-toolbar\` (click the drive box to pick another folder) | the toolbars themselves, one folder each: `shared`, `max`, `nuke`, `maya`, `houdini`, `blender` | once for the studio, by anyone who can write there |
+| **This PC** — the programs | a small hook in each program so it loads the toolbar from the drive | once per PC and user |
+| **This PC** — the apps folder, `%LOCALAPPDATA%\Programs\StudioTools\` (click it above the Apps list to change it) | VFX Explorer, Photo Lite Fast, 3D Lite Fast — one folder each, side by side, plus Start menu ▸ Studio Tools | once per PC and user |
+
+The apps go on each PC, not on the drive, because they keep their data (settings, workspaces, caches) next to
+their exe. They update themselves as well; the window shows the version they really have.
+If you already have them somewhere, point the apps folder at the folder that holds them (the parent of
+`VFXExplorer\`, `PhotoLiteFast\`, `3DLiteFast\`).
 
 Updating the drive updates every PC: each program picks up the new version the next time it starts the toolbar.
 
 ## The window
 
-- **On the drive** — the version installed there (`—` if it isn't).
+- **On the drive / On this PC** — the version installed (`—` if it isn't).
 - **GitHub** — the latest release; `↑ 2.23.0` when it is newer. Newer ones come ticked.
-- **This PC** — `✓` with the versions hooked (e.g. `✓ 2025 2026`), *not installed*, *points to another drive*, or *not on this PC* (the program isn't installed here).
+- **This PC** — for a toolbar: `✓` with the versions hooked (e.g. `✓ 2025 2026`), *not installed*, *points to another drive*, or *not on this PC* (the program isn't installed here). For an app: installed (Start menu ▸ Studio Tools) or *open now*.
 
 Select an app to see its folder, who installed it and when, each hook on this PC and the release notes.
 
 | Button | What it does |
 | :--- | :--- |
-| **Update drive** | downloads the ticked apps and installs them on the drive. A toolbar brings the shared library along when it's missing or old. |
-| **Install on this PC** | hooks the ticked toolbars into this PC (if one isn't on the drive yet, it offers to install it there first). Restart the program after. |
-| **Uninstall from this PC…** | removes only what the installer added; the drive is not touched. |
-| **Rollback…** | the selected app on the drive goes back to the version before the last update (one level). |
-| **Install from ZIP…** (top bar) | release ZIPs you downloaded by hand (`StudioToolbar-max-2.22.0.zip`, `StudioToolbar-shared-main.zip`…) — for PCs without internet. |
+| **Update** | downloads the ticked ones: toolbars to the drive (a toolbar brings the shared library along when it's missing or old), apps to this PC. |
+| **Install on this PC** | toolbars: hooks them into this PC's programs (if one isn't on the drive yet, it offers to install it there first) — restart the program after. Apps: installs them with a Start menu shortcut. |
+| **Uninstall from this PC…** | removes only what the installer added; the drive is not touched, and the apps' data stays. |
+| **Rollback…** | the selected one goes back to the version before the last update (one level). |
+| **Install from ZIP…** (top bar) | release ZIPs you downloaded by hand (`StudioToolbar-max-2.22.0.zip`, `VFXExplorer_0.69.3_Windows_x64_Portable.zip`…) — for PCs without internet. |
+| **Open** (an app's details) | starts the app. |
+
+An app that is open is left alone: close it, then Update / Uninstall / Rollback.
 
 ## What "install on this PC" writes
 
@@ -58,16 +67,18 @@ A lock (`<drive>\.stinstaller\lock`) stops two people updating at once. Log: `<d
 ## Command line (scheduled task)
 
 ```
-StudioToolbarInstaller.exe --update                  updates every app already on the drive
-StudioToolbarInstaller.exe --update --apps max,nuke  only these
-StudioToolbarInstaller.exe --install-local           hooks every toolbar on the drive into this PC
-StudioToolbarInstaller.exe --status                  versions on the drive, GitHub and this PC
-StudioToolbarInstaller.exe --zip StudioToolbar-max-2.22.0.zip   release ZIPs downloaded by hand
+StudioInstaller.exe --update                  updates everything already installed (drive + this PC's apps)
+StudioInstaller.exe --update --apps max,nuke  only these
+StudioInstaller.exe --install-local           hooks every toolbar on the drive into this PC
+StudioInstaller.exe --status                  versions on the drive, GitHub and this PC
+StudioInstaller.exe --zip StudioToolbar-max-2.22.0.zip   release ZIPs downloaded by hand
+--apps vfxexplorer,photolitefast,3dlitefast,shared,max,nuke,maya,houdini,blender   only these
+--apps-root "D:\Tools"                                this PC's apps folder (default: the one saved in the window)
 --root "D:\pipeline\studio-toolbar"                  another drive folder (default: the one saved in the window);
                                                      with no other option, the window opens on it
 ```
 
-Windows Task Scheduler ▸ Create Basic Task ▸ daily ▸ *Start a program*: `StudioToolbarInstaller.exe`,
+Windows Task Scheduler ▸ Create Basic Task ▸ daily ▸ *Start a program*: `StudioInstaller.exe`,
 arguments `--update`. The result goes to `<drive>\.stinstaller\install.log`.
 
 ## Development
@@ -77,9 +88,9 @@ Go 1.23+, no dependencies — plain Win32 / GDI like Photo Lite Fast.
 ```
 go test ./app                                         # drive install / update / rollback, this-PC hooks, versions
 python3 scripts/build_resources.py                    # icon, manifest, version → app/resource_windows_amd64.syso (needs clang)
-GOOS=windows go build -trimpath -ldflags="-s -w -H windowsgui" -o StudioToolbarInstaller.exe ./app
+GOOS=windows go build -trimpath -ldflags="-s -w -H windowsgui" -o StudioInstaller.exe ./app
 ```
 
-The apps it knows are in `app/apps.go` (repo, drive folder, zip layout). GitHub Actions runs the tests, builds
+The apps it knows are in `app/apps.go` (repo, folder, zip layout, drive or PC). GitHub Actions runs the tests, builds
 the exe, runs it on Windows (a ZIP install, updates from GitHub, `--status`) and commits a screenshot of the
 real window to `docs/screenshot.png`; a push to `main` with a new `app/VERSION` publishes the release.
