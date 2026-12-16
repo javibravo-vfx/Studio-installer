@@ -8,7 +8,7 @@
 
 | Windows | Download |
 | :--- | :--- |
-| Windows 10 / 11 | **[Download StudioInstaller.exe](https://github.com/javibravo-vfx/StudioToolbar-installer/releases/latest)** |
+| Windows 10 / 11 | **[Download StudioInstaller.exe](https://github.com/javibravo-vfx/Studio-installer/releases/latest)** |
 
 Portable, about 7 MB, nothing to install: put it anywhere (e.g. `T:\.studio-toolbar\`) and run it.
 Windows may show SmartScreen the first time (unsigned): *More info ▸ Run anyway*. It updates itself.
@@ -36,6 +36,6 @@ Windows may show SmartScreen the first time (unsigned): *More info ▸ Run anywa
 
 ---
 
-[User guide](docs/USER-GUIDE.md) · [Release notes](https://github.com/javibravo-vfx/StudioToolbar-installer/releases)
+[User guide](docs/USER-GUIDE.md) · [Release notes](https://github.com/javibravo-vfx/Studio-installer/releases)
 
 Created by **Javi Bravo**.

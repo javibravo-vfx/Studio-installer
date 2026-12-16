@@ -11,4 +11,4 @@ var versionFile string
 // Version of the installer (app/VERSION).
 var Version = strings.TrimSpace(versionFile)
 
-const Repo = "javibravo-vfx/StudioToolbar-installer"
+const Repo = "javibravo-vfx/Studio-installer"

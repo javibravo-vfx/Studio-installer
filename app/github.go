@@ -22,7 +22,7 @@ import (
 )
 
 const apiBase = "https://api.github.com"
-const userAgent = "StudioToolbar-installer"
+const userAgent = "Studio-installer"
 
 var httpClient = &http.Client{Timeout: 60 * time.Second}
 
