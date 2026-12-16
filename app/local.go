@@ -276,11 +276,22 @@ func nukeVersions(env Env) []string {
 func nukeInit(env Env) string { return filepath.Join(env.Home, ".nuke", "init.py") }
 func nukeMenu(env Env) string { return filepath.Join(env.Home, ".nuke", "menu.py") }
 
-func nukeBlock(root string) string {
-	return fmt.Sprintf("%s\nimport nuke\nnuke.pluginAddPath(%q)\n%s\n", markBegin, fwd(appDir(root, findApp("nuke"))), markEnd)
+// nukeBlock: the installer's block in init.py; vers = the Nuke versions that load it (nil: every version).
+func nukeBlock(root string, vers []string) string {
+	add := fmt.Sprintf("nuke.pluginAddPath(%q)", fwd(appDir(root, findApp("nuke"))))
+	if vers != nil {
+		q := make([]string, len(vers))
+		for i, v := range vers {
+			q[i] = fmt.Sprintf("%q", v)
+		}
+		add = fmt.Sprintf("if \"%%d.%%d\" %% (nuke.NUKE_VERSION_MAJOR, nuke.NUKE_VERSION_MINOR) in (%s,):\n    %s", strings.Join(q, ", "), add)
+	}
+	return fmt.Sprintf("%s\nimport nuke\n%s\n%s\n", markBegin, add, markEnd)
 }
 
 var blockRe = regexp.MustCompile(`(?s)\n?` + regexp.QuoteMeta(markBegin) + `.*?` + regexp.QuoteMeta(markEnd) + `\n?`)
+var blockVersRe = regexp.MustCompile(`NUKE_VERSION_MINOR\)\s+in\s+\(([^)]*)\)`)
+var quotedRe = regexp.MustCompile(`"([^"]*)"`)
 
 func stripBlock(text string) string {
 	out := strings.TrimRight(blockRe.ReplaceAllString(text, "\n"), "\n")
@@ -290,18 +301,33 @@ func stripBlock(text string) string {
 	return out + "\n"
 }
 
+// activeLines: the lines that aren't comments.
+func activeLines(text string) []string {
+	var out []string
+	for _, l := range strings.Split(text, "\n") {
+		if t := strings.TrimSpace(l); t != "" && !strings.HasPrefix(t, "#") {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
 // nukeHand: where the toolbar is loaded without the installer — a pluginAddPath line in init.py or
 // menu.py, or NUKE_PATH. Returns the file (or "NUKE_PATH") and whether it is this drive's toolbar.
 func nukeHand(env Env, root string) (string, bool) {
 	want := appDir(root, findApp("nuke"))
 	for _, p := range []string{nukeInit(env), nukeMenu(env)} {
 		text, _ := readText(p)
-		for _, m := range nukeByHand.FindAllString(stripBlock(text), -1) {
-			if pointsTo(m, want) {
-				return p, true
+		found := false
+		for _, l := range activeLines(stripBlock(text)) {
+			if nukeByHand.MatchString(l) {
+				if pointsTo(l, want) {
+					return p, true
+				}
+				found = true
 			}
 		}
-		if nukeByHand.MatchString(stripBlock(text)) {
+		if found {
 			return p, false
 		}
 	}
@@ -313,31 +339,131 @@ func nukeHand(env Env, root string) (string, bool) {
 	return "", false
 }
 
+// nukeBlockState: the installer's block — which versions load it (all = every version) and from where.
+func nukeBlockState(env Env, root string) (has, all, here bool, vers map[string]bool) {
+	text, _ := readText(nukeInit(env))
+	m := blockRe.FindString(text)
+	if m == "" {
+		return
+	}
+	has, here, vers = true, strings.Contains(m, fwd(appDir(root, findApp("nuke")))), map[string]bool{}
+	if v := blockVersRe.FindStringSubmatch(m); v != nil {
+		for _, q := range quotedRe.FindAllStringSubmatch(v[1], -1) {
+			vers[q[1]] = true
+		}
+	} else {
+		all = true
+	}
+	return
+}
+
 func nukeTargets(env Env, root string) []Target {
 	vers := nukeVersions(env)
-	text, _ := readText(nukeInit(env))
-	label := strings.Join(vers, ", ")
-	if label == "" {
-		label = "all versions"
+	labels := vers
+	if len(labels) == 0 {
+		labels = []string{"all versions"}
 	}
-	if f, ok := nukeHand(env, root); f != "" {
-		t := Target{DCC: "nuke", Label: label, Path: f, State: "other root", Note: "added by hand in " + filepath.Base(f) + " — reads the toolbar from another folder"}
-		if ok {
-			t.State, t.Note = "installed", "added by hand in "+filepath.Base(f)
-		}
-		return []Target{t}
-	}
-	switch {
-	case strings.Contains(text, markBegin):
-		state := "other root"
-		if strings.Contains(text, fwd(appDir(root, findApp("nuke")))) {
-			state = "installed"
-		}
-		return []Target{{DCC: "nuke", Label: label, Path: nukeInit(env), State: state}}
-	case len(vers) == 0:
+	f, ok := nukeHand(env, root)
+	has, all, here, bv := nukeBlockState(env, root)
+	if len(vers) == 0 && f == "" && !has {
 		return nil
 	}
-	return []Target{{DCC: "nuke", Label: label, Path: nukeInit(env), State: "missing"}}
+	var out []Target
+	for _, v := range labels {
+		t := Target{DCC: "nuke", Label: v, Path: nukeInit(env), State: "missing"}
+		switch {
+		case f != "":
+			t.Path, t.State, t.Note = f, "other root", "added by hand in "+filepath.Base(f)+" — reads the toolbar from another folder"
+			if ok {
+				t.State, t.Note = "installed", "added by hand in "+filepath.Base(f)
+			}
+		case has && (all || bv[v]):
+			t.State = "other root"
+			if here {
+				t.State = "installed"
+			}
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
+var nukeHandLineRe = regexp.MustCompile(`(?im)^([ \t]*)([^#\n]*pluginAddPath\([^)\n]*studio-toolbar[/\\]+nuke[^\n]*)$`)
+
+// nukeSync: the hook in init.py for the ticked versions; a line added by hand is left, pointed here,
+// or — when only some versions are wanted — commented out so the installer's block can choose them.
+func nukeSync(root string, env Env) ([]Done, error) {
+	p := nukeInit(env)
+	old, _ := readText(p)
+	vers := nukeVersions(env)
+	var on []string
+	var done []Done
+	for _, v := range vers {
+		if hookSkipped("nuke", v) {
+			done = append(done, Done{v, "skipped (unticked)"})
+		} else {
+			on = append(on, v)
+		}
+	}
+	some := len(on) < len(vers)
+	f, ok := nukeHand(env, root)
+	if f == "NUKE_PATH" && some {
+		return nil, errors.New("Nuke: NUKE_PATH loads the toolbar for every version — take it out of NUKE_PATH to choose the versions")
+	}
+	if f != "" && !some {
+		switch {
+		case ok:
+			if strings.Contains(old, markBegin) { // both would load it twice
+				writeText(p, stripBlock(old))
+			}
+			return []Done{{"all versions", "already in " + filepath.Base(f) + " (added by hand) — left as it is"}}, nil
+		case f != "NUKE_PATH":
+			txt, _ := readText(f)
+			if nukeLineRe.MatchString(txt) {
+				if err := writeText(f, nukeLineRe.ReplaceAllString(txt, "${1}"+fwd(appDir(root, findApp("nuke")))+"${3}")); err != nil {
+					return nil, err
+				}
+				if strings.Contains(old, markBegin) && f != p {
+					writeText(p, stripBlock(old))
+				}
+				return []Done{{"all versions", "pointed " + filepath.Base(f) + " to this drive"}}, nil
+			}
+		}
+	}
+	if f != "" && f != "NUKE_PATH" {
+		txt, _ := readText(f)
+		txt = nukeHandLineRe.ReplaceAllString(txt, "${1}# (versions chosen in Studio Installer) ${2}")
+		if err := writeText(f, txt); err != nil {
+			return nil, err
+		}
+		done = append(done, Done{"all versions", "line in " + filepath.Base(f) + " commented out — Studio Installer chooses the versions now"})
+		if f == p {
+			old = txt
+		}
+	}
+	base := stripBlock(old)
+	if len(on) == 0 && len(vers) > 0 {
+		if strings.Contains(old, markBegin) {
+			if err := writeText(p, base); err != nil {
+				return nil, err
+			}
+		}
+		return done, nil
+	}
+	var which []string
+	if some {
+		which = on
+	}
+	if err := writeText(p, base+nukeBlock(root, which)); err != nil {
+		return nil, err
+	}
+	if len(vers) == 0 {
+		return append(done, Done{"all versions", "init.py"}), nil
+	}
+	for _, v := range on {
+		done = append(done, Done{v, "init.py"})
+	}
+	return done, nil
 }
 
 // ── Maya ─────────────────────────────────────────────────────────────────────
@@ -381,33 +507,120 @@ const mayaShelfText = "global proc shelf_StudioToolbar () {\n" +
 
 var modRe = regexp.MustCompile(`(?m)^(\+\s+StudioToolbar\s+\S+\s+)(.+?)\s*$`)
 
+// modLineRe: a module line, with conditions (MAYAVERSION:2026 PLATFORM:win64 …) or without.
+var modLineRe = regexp.MustCompile(`(?m)^\+\s+((?:[A-Za-z_]+:\S+\s+)*)StudioToolbar\s+(\S+)\s+(.+?)\s*$`)
+var mayaVerCondRe = regexp.MustCompile(`MAYAVERSION:(\d{4})`)
+
+func mayaShelfPath(env Env, y string) string {
+	return filepath.Join(env.Documents, "maya", y, "prefs", "shelves", mayaShelf)
+}
+
 func mayaTargets(env Env, root string) []Target {
 	vers := mayaVersions(env)
-	if len(vers) == 0 && !isFile(mayaMod(env)) {
+	if len(vers) == 0 {
 		return nil
 	}
-	state := "missing"
-	if text, ok := readText(mayaMod(env)); ok {
-		state = "other root"
-		if m := modRe.FindStringSubmatch(text); m != nil && normPath(m[2]) == normPath(appDir(root, findApp("maya"))) {
+	text, _ := readText(mayaMod(env))
+	want := normPath(appDir(root, findApp("maya")))
+	covered := map[string]string{} // year ("" = every version) → state
+	for _, m := range modLineRe.FindAllStringSubmatch(text, -1) {
+		state := "other root"
+		if normPath(m[3]) == want {
 			state = "installed"
 		}
+		y := ""
+		if c := mayaVerCondRe.FindStringSubmatch(m[1]); c != nil {
+			y = c[1]
+		}
+		covered[y] = state
 	}
-	out := []Target{{DCC: "maya", Label: "module", Path: mayaMod(env), State: state}}
+	var out []Target
 	for _, y := range vers {
-		prefs := filepath.Join(env.Documents, "maya", y, "prefs")
-		p := filepath.Join(prefs, "shelves", mayaShelf)
-		t := Target{DCC: "maya", Label: y + " shelf", Path: p, State: "missing"}
-		switch {
-		case isFile(p):
-			t.State = "installed"
-		case !isDir(prefs):
-			t.State, t.Note = "needs first run", "open Maya "+y+" once, then Install again for the shelf"
+		t := Target{DCC: "maya", Label: y, Path: mayaMod(env), State: "missing"}
+		if st, ok := covered[y]; ok {
+			t.State = st
+		} else if st, ok := covered[""]; ok {
+			t.State = st
+		}
+		if t.State == "installed" && !isFile(mayaShelfPath(env, y)) {
+			if !isDir(filepath.Join(env.Documents, "maya", y, "prefs")) {
+				t.State, t.Note = "needs first run", "open Maya "+y+" once, then Install again for the shelf"
+			} else {
+				t.Note = "no shelf yet — Install adds it"
+			}
 		}
 		out = append(out, t)
 	}
 	return out
 }
+
+func mayaSync(root string, env Env) ([]Done, error) {
+	src, err := srcFile(root, "maya", "modules", "StudioToolbar.mod")
+	if err != nil {
+		return nil, err
+	}
+	text, _ := readText(src)
+	m := modRe.FindStringSubmatch(text)
+	if m == nil {
+		return nil, errors.New("StudioToolbar.mod: no StudioToolbar line")
+	}
+	head := strings.TrimSpace(m[1]) // "+ StudioToolbar 0.1.0"
+	path := fwd(appDir(root, findApp("maya")))
+	vers := mayaVersions(env)
+	var on []string
+	var done []Done
+	for _, y := range vers {
+		if hookSkipped("maya", y) {
+			done = append(done, Done{y, "skipped (unticked)"})
+			if sh := mayaShelfPath(env, y); strings.Contains(read0(sh), "studiotoolbar_maya") {
+				os.Remove(sh)
+			}
+		} else {
+			on = append(on, y)
+		}
+	}
+	if len(on) == 0 {
+		os.Remove(mayaMod(env))
+		return done, nil
+	}
+	var lines string
+	if len(on) == len(vers) {
+		lines = head + " " + path
+	} else {
+		var l []string
+		for _, y := range on {
+			l = append(l, "+ MAYAVERSION:"+y+" "+strings.TrimSpace(strings.TrimPrefix(head, "+"))+" "+path)
+		}
+		lines = strings.Join(l, "\n")
+	}
+	replaced := false
+	out := modRe.ReplaceAllStringFunc(text, func(x string) string {
+		if replaced {
+			return x
+		}
+		replaced = true
+		return lines
+	})
+	if err := writeText(mayaMod(env), out); err != nil {
+		return nil, err
+	}
+	for _, y := range on {
+		prefs := filepath.Join(env.Documents, "maya", y, "prefs")
+		if !isDir(prefs) {
+			done = append(done, Done{y, "module · open Maya " + y + " once, then Install again for the shelf"})
+			continue
+		}
+		if sh := mayaShelfPath(env, y); !isFile(sh) {
+			if err := writeText(sh, mayaShelfText); err != nil {
+				return done, err
+			}
+		}
+		done = append(done, Done{y, "module + shelf"})
+	}
+	return done, nil
+}
+
+func read0(p string) string { t, _ := readText(p); return t }
 
 // ── Houdini ──────────────────────────────────────────────────────────────────
 
@@ -679,8 +892,12 @@ func localTargets(root string, env Env, dccs []string, checkBlender bool) []Targ
 	return out
 }
 
-// localInstall hooks one toolbar into every version of its program on this PC.
+// localInstall hooks one toolbar into every ticked version of its program on this PC, and takes the
+// installer's hook out of the versions that were unticked (Skip in the settings).
 func localInstall(root, dcc string, env Env) ([]Done, error) {
+	if len(localTargets(root, env, []string{dcc}, false)) == 0 {
+		return nil, fmt.Errorf("%s isn't installed on this PC", labelOfDCC(dcc))
+	}
 	var done []Done
 	switch dcc {
 	case "max":
@@ -689,7 +906,22 @@ func localInstall(root, dcc string, env Env) ([]Done, error) {
 			return nil, err
 		}
 		for _, t := range maxTargets(env, root) {
-			if strings.HasPrefix(t.Note, "added by hand") {
+			hand := strings.HasPrefix(t.Note, "added by hand")
+			if hookSkipped("max", t.Label) {
+				switch {
+				case hand:
+					if err := os.Rename(t.Path, t.Path+".disabled"); err != nil {
+						return done, fmt.Errorf("3ds Max %s: %s was added by hand and can't be turned off (%v) — run Studio Installer as administrator once, or delete that file", t.Label, t.Path, err)
+					}
+					done = append(done, Done{t.Label, "turned off — " + filepath.Base(t.Path) + " renamed to .disabled"})
+				case t.State != "missing" && os.Remove(t.Path) == nil:
+					done = append(done, Done{t.Label, "removed (unticked)"})
+				default:
+					done = append(done, Done{t.Label, "skipped (unticked)"})
+				}
+				continue
+			}
+			if hand {
 				if t.State == "installed" {
 					done = append(done, Done{t.Label, "already in " + t.Path + " (added by hand) — left as it is"})
 					continue
@@ -712,71 +944,9 @@ func localInstall(root, dcc string, env Env) ([]Done, error) {
 			done = append(done, Done{t.Label, "startup script"})
 		}
 	case "nuke":
-		p := nukeInit(env)
-		old, _ := readText(p)
-		if f, ok := nukeHand(env, root); f != "" && !ok && f != "NUKE_PATH" {
-			txt, _ := readText(f)
-			if nukeLineRe.MatchString(txt) {
-				fixed := nukeLineRe.ReplaceAllString(txt, "${1}"+fwd(appDir(root, findApp("nuke")))+"${3}")
-				if err := writeText(f, fixed); err != nil {
-					return nil, err
-				}
-				if strings.Contains(old, markBegin) && f != p {
-					writeText(p, stripBlock(old))
-				}
-				done = append(done, Done{"all versions", "pointed " + filepath.Base(f) + " to this drive"})
-				break
-			}
-		}
-		if f, ok := nukeHand(env, root); f != "" && ok {
-			if strings.Contains(old, markBegin) { // both: the installer's block would load it twice
-				writeText(p, stripBlock(old))
-			}
-			done = append(done, Done{"all versions", "already in " + filepath.Base(f) + " (added by hand) — left as it is"})
-			break
-		}
-		base := stripBlock(old)
-		if base != "" && !strings.HasSuffix(base, "\n") {
-			base += "\n"
-		}
-		if err := writeText(p, base+nukeBlock(root)); err != nil {
-			return nil, err
-		}
-		done = append(done, Done{"all versions", "init.py"})
+		return nukeSync(root, env)
 	case "maya":
-		src, err := srcFile(root, "maya", "modules", "StudioToolbar.mod")
-		if err != nil {
-			return nil, err
-		}
-		text, _ := readText(src)
-		path := fwd(appDir(root, findApp("maya")))
-		replaced := false
-		text = modRe.ReplaceAllStringFunc(text, func(m string) string {
-			if replaced {
-				return m
-			}
-			replaced = true
-			return modRe.FindStringSubmatch(m)[1] + path
-		})
-		if err := writeText(mayaMod(env), text); err != nil {
-			return nil, err
-		}
-		done = append(done, Done{"module", "StudioToolbar.mod"})
-		for _, t := range mayaTargets(env, root) {
-			if !strings.HasSuffix(t.Label, "shelf") {
-				continue
-			}
-			if t.State == "needs first run" {
-				done = append(done, Done{t.Label, t.Note})
-				continue
-			}
-			if !isFile(t.Path) {
-				if err := writeText(t.Path, mayaShelfText); err != nil {
-					return done, err
-				}
-			}
-			done = append(done, Done{t.Label, "shelf"})
-		}
+		return mayaSync(root, env)
 	case "houdini":
 		src, err := srcFile(root, "houdini", "packages", "StudioToolbar.json")
 		if err != nil {
@@ -798,6 +968,14 @@ func localInstall(root, dcc string, env Env) ([]Done, error) {
 		}
 		out, _ := json.MarshalIndent(pk, "", "    ")
 		for _, t := range houdiniTargets(env, root) {
+			if hookSkipped("houdini", t.Label) {
+				msg := "skipped (unticked)"
+				if os.Remove(t.Path) == nil {
+					msg = "removed (unticked)"
+				}
+				done = append(done, Done{t.Label, msg})
+				continue
+			}
 			if err := writeText(t.Path, string(out)+"\n"); err != nil {
 				return done, err
 			}
@@ -807,8 +985,23 @@ func localInstall(root, dcc string, env Env) ([]Done, error) {
 		if _, err := srcFile(root, "blender", "blender_manifest.toml"); err != nil {
 			return nil, err
 		}
-		for _, b := range blenders(env) {
-			r, err := runBlender(b.Exe, "install", blenderRepo(root), 3*time.Minute)
+		for _, t := range blenderTargets(env, root, false) {
+			if hookSkipped("blender", t.Label) {
+				if t.State == "installed" {
+					if _, err := runBlender(t.Path, "remove", blenderRepo(root), 3*time.Minute); err != nil {
+						return done, err
+					}
+					done = append(done, Done{t.Label, "removed (unticked)"})
+				} else {
+					done = append(done, Done{t.Label, "skipped (unticked)"})
+				}
+				continue
+			}
+			if t.State == "installed" {
+				done = append(done, Done{t.Label, "already hooked"})
+				continue
+			}
+			r, err := runBlender(t.Path, "install", blenderRepo(root), 3*time.Minute)
 			if err != nil {
 				return done, err
 			}
@@ -816,13 +1009,10 @@ func localInstall(root, dcc string, env Env) ([]Done, error) {
 			if r["enabled"] == true {
 				msg = "extension enabled"
 			}
-			done = append(done, Done{b.Version, msg})
+			done = append(done, Done{t.Label, msg})
 		}
 	default:
 		return nil, fmt.Errorf("unknown program %s", dcc)
-	}
-	if len(done) == 0 {
-		return nil, fmt.Errorf("%s isn't installed on this PC", labelOfDCC(dcc))
 	}
 	return done, nil
 }
@@ -859,9 +1049,12 @@ func localUninstall(root, dcc string, env Env) ([]Done, error) {
 			done = append(done, Done{"all versions", "removed from init.py"})
 		}
 	case "maya":
-		for _, t := range mayaTargets(env, root) {
-			if os.Remove(t.Path) == nil {
-				done = append(done, Done{t.Label, "removed"})
+		if os.Remove(mayaMod(env)) == nil {
+			done = append(done, Done{"module", "removed"})
+		}
+		for _, y := range mayaVersions(env) {
+			if sh := mayaShelfPath(env, y); strings.Contains(read0(sh), "studiotoolbar_maya") && os.Remove(sh) == nil {
+				done = append(done, Done{y + " shelf", "removed"})
 			}
 		}
 	case "houdini":

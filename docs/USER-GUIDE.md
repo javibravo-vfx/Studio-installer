@@ -21,9 +21,11 @@ Updating the drive updates every PC: each program picks up the new version the n
 
 - **On the drive / On this PC** — the version installed (`—` if it isn't).
 - **GitHub** — the latest release; `↑ 2.23.0` when it is newer. Newer ones come ticked.
-- **This PC** — for a toolbar: `✓` with the versions hooked (e.g. `✓ 2025 2026`), *not installed*, *points to another drive*, or *not on this PC* (the program isn't installed here). For an app: installed (Start menu ▸ Studio Tools) or *open now*.
+- **This PC** — for a toolbar: `✓` with the versions hooked (e.g. `✓ 2025 2026`), *found … · not hooked*, *points to another drive*, or *not on this PC* (the program isn't installed here). For an app: installed (Start menu ▸ Studio Tools) or *open now*.
 
 Select an app to see its folder, who installed it and when, each hook on this PC and the release notes.
+
+Under **THIS PC** every version of the program found here has a tick. Untick a version (e.g. Maya 2025) to leave it without the toolbar: its hook comes out right away, and Install on this PC / the automatic hooking after an update leave it out. Tick it again to hook it. A hook added by hand is never deleted: 3ds Max's is renamed to `.disabled`, Nuke's line is commented out (asked first).
 
 | Button | What it does |
 | :--- | :--- |
