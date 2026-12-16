@@ -549,6 +549,7 @@ func TestAPICacheAndLimit(t *testing.T) {
 	if hits != 4 {
 		t.Fatalf("hits %d", hits)
 	}
+	rateLimitReset = time.Time{}
 }
 
 func TestSiblings(t *testing.T) {
@@ -563,5 +564,42 @@ func TestSiblings(t *testing.T) {
 	}
 	if s2 := siblingsOf(findApp("photolitefast"), filepath.Join(tools, "PhotoLiteFast"), func(b *App) bool { return b.Key == "vfxexplorer" }); len(s2) != 0 {
 		t.Fatalf("already found ones skipped: %v", s2)
+	}
+}
+
+func TestStaleCacheUnderLimit(t *testing.T) {
+	cachePath = filepath.Join(t.TempDir(), "cache.json")
+	cacheData = nil
+	rateLimitReset = time.Time{}
+	defer func() { rateLimitReset = time.Time{}; apiBaseURL = apiBase; pageBaseURL = "https://github.com" }()
+	limited := false
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if limited {
+			w.Header().Set("X-RateLimit-Remaining", "0")
+			w.Header().Set("X-RateLimit-Reset", fmt.Sprint(time.Now().Add(time.Hour).Unix()))
+			w.WriteHeader(403)
+			return
+		}
+		w.Header().Set("ETag", `"a"`)
+		w.Write([]byte(`{"tag_name": "v0.3.2", "assets": [{"name": "StudioInstaller_0.3.2_Windows_x64_Portable.zip", "browser_download_url": "x"}]}`))
+	}))
+	defer api.Close()
+	page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/javibravo-vfx/Studio-installer/releases/tag/v0.3.3", 302)
+	}))
+	defer page.Close()
+	apiBaseURL, pageBaseURL = api.URL, page.URL
+	base, _, err := latestRelease("javibravo-vfx/Studio-installer")
+	if err != nil || base.Version != "0.3.2" {
+		t.Fatal(base, err)
+	}
+	limited = true
+	base, assets, err := latestRelease("javibravo-vfx/Studio-installer")
+	if err != nil || base.Version != "0.3.3" || assets != nil {
+		t.Fatalf("stale cache under the limit must defer to the release page: %+v %v", base, err)
+	}
+	a, ok := assetOf("javibravo-vfx/Studio-installer", base, assets, "StudioInstaller_0.3.3_Windows_x64_Portable.zip")
+	if !ok || !strings.HasSuffix(a.DownloadURL, "/releases/download/v0.3.3/StudioInstaller_0.3.3_Windows_x64_Portable.zip") {
+		t.Fatal(a.DownloadURL)
 	}
 }

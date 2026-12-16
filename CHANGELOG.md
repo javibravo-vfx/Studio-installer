@@ -1,5 +1,10 @@
 # Changelog — Studio Installer
 
+## 0.3.4
+- **Check for updates didn't see a new version while GitHub's limit was reached**: it used the answer kept in
+  the cache, from before the release. Under the limit it now also reads the release page (no limit) and, when
+  that shows a newer release, offers it — for Studio Installer itself and for every app
+
 ## 0.3.3
 - **Locate… finds the others too**: after locating an app, VFX Explorer / Photo Lite Fast / 3D Lite Fast next to
   it (same parent folder, in their usual folder or any folder that has their exe) are picked up at once

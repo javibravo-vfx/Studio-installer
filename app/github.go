@@ -22,6 +22,10 @@ import (
 )
 
 const apiBase = "https://api.github.com"
+
+// apiBaseURL / pageBaseURL: GitHub (tests point them at a local server).
+var apiBaseURL, pageBaseURL = apiBase, "https://github.com"
+
 const userAgent = "Studio-installer"
 
 var httpClient = &http.Client{Timeout: 60 * time.Second}
@@ -174,7 +178,7 @@ func latestRelease(repo string) (Remote, map[string]Remote, error) {
 			Digest string `json:"digest"`
 		} `json:"assets"`
 	}
-	if err := fetchJSON(fmt.Sprintf("%s/repos/%s/releases/latest", apiBase, repo), &r); err != nil {
+	if err := fetchJSON(fmt.Sprintf("%s/repos/%s/releases/latest", apiBaseURL, repo), &r); err != nil {
 		var rl *rateLimitError
 		if !errors.As(err, &rl) {
 			return Remote{}, nil, err
@@ -186,6 +190,15 @@ func latestRelease(repo string) (Remote, map[string]Remote, error) {
 		}
 		return Remote{Version: strings.TrimPrefix(tag, "v"), Tag: tag, URL: "https://github.com/" + repo + "/releases/tag/" + tag,
 			Notes: "(Release notes not shown: " + rl.Error() + ".)"}, nil, nil
+	}
+	if rateLimitReset.After(time.Now()) {
+		// the limit: that answer may be an old one from the cache — the release page (no limit)
+		// says if there is a newer release; then that one, assets by name
+		if tag, err := releaseTagFromPage(repo); err == nil && tag != r.Tag {
+			return Remote{Version: strings.TrimPrefix(tag, "v"), Tag: tag, URL: "https://github.com/" + repo + "/releases/tag/" + tag,
+				Notes: "(Release notes not shown: GitHub's limit for this network was reached — try again at " +
+					rateLimitReset.Format("15:04") + ".)"}, nil, nil
+		}
 	}
 	base := Remote{Version: strings.TrimPrefix(r.Tag, "v"), Tag: r.Tag, Notes: r.Body, URL: r.HTML}
 	assets := map[string]Remote{}
@@ -289,7 +302,7 @@ func download(r Remote, progress func(done, total int64)) (string, error) {
 func assetOf(repo string, base Remote, assets map[string]Remote, name string) (Remote, bool) {
 	if assets == nil {
 		r := base
-		r.DownloadURL = "https://github.com/" + repo + "/releases/download/" + base.Tag + "/" + name
+		r.DownloadURL = pageBaseURL + "/" + repo + "/releases/download/" + base.Tag + "/" + name
 		return r, true
 	}
 	a, ok := assets[name]

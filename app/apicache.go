@@ -136,7 +136,7 @@ var tagRe = regexp.MustCompile(`/releases/tag/([^/?#]+)`)
 // releaseTagFromPage: the latest release's tag from github.com/<repo>/releases/latest (a redirect
 // to .../releases/tag/<tag>) — no API, no limit.
 func releaseTagFromPage(repo string) (string, error) {
-	url := "https://github.com/" + repo + "/releases/latest"
+	url := pageBaseURL + "/" + repo + "/releases/latest"
 	req, _ := http.NewRequest("GET", url, nil)
 	req.Header.Set("User-Agent", userAgent)
 	loc := ""

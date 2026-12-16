@@ -794,6 +794,11 @@ func checkSelfOnly() {
 	}, func(v any) {
 		ui.self = v.(*Remote)
 		if ui.self == nil {
+			if rateLimitReset.After(time.Now()) {
+				setStatus("Studio Installer "+Version+" is the latest the release page shows (GitHub's limit for this network until "+
+					rateLimitReset.Format("15:04")+")", cOK)
+				return
+			}
 			setStatus("Studio Installer "+Version+" is the latest", cOK)
 			return
 		}
