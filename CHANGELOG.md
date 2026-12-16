@@ -1,5 +1,15 @@
 # Changelog — Studio Installer
 
+## 0.3.1
+- **Locate… crashed** the app: the Open dialog pointed to text the window could free while it kept painting
+  behind it. Every native dialog (Locate…, Install from a file…, folders, questions) now holds what it uses
+  until it closes. A test on Windows opens Locate… while the window repaints non-stop and memory is collected
+  hard, and checks the app is still alive
+- **⚙ menu**: Check for updates of Studio Installer (or Update to x.y when one is out — a yellow dot on the
+  gear says so), Check for updates when it opens (on / off), the install logs, the repo
+- **Release ZIP** like the other apps: `StudioInstaller_<version>_Windows_x64_Portable.zip` with
+  `StudioInstaller\StudioInstaller.exe`; the bare exe stays in the release for the self-update
+
 ## 0.3.0
 - **Renamed Studio Installer** (the exe is `StudioInstaller.exe`; the release keeps a copy with the old name so
   0.1 / 0.2 update themselves to it)

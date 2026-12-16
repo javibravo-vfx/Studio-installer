@@ -7,12 +7,14 @@ package main
 import (
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -708,6 +710,92 @@ func pickAppsRoot() {
 	setStatus("Apps folder on this PC: "+d, cOK)
 }
 
+func gearMenu() {
+	var r rect
+	call(user, "GetClientRect", ui.hwnd, ptr(&r))
+	p := point{int32(r.R) - int32(S(16)), int32(S(44))}
+	call(user, "ClientToScreen", ui.hwnd, ptr(&p))
+	st := loadSettings()
+	auto := "*Check for updates when it opens"
+	if st.NoAutoCheck {
+		auto = "Check for updates when it opens"
+	}
+	upd := "Check for updates of Studio Installer"
+	if ui.self != nil {
+		upd = "Update Studio Installer to " + ui.self.Version
+	}
+	if ui.busy {
+		upd = "-" + upd
+	}
+	switch popupMenu(ui.hwnd, int(p.X), int(p.Y), []string{upd, auto, "", "Install log (drive)", "Install log (this PC's apps)",
+		"", "Studio Installer on GitHub", "-Studio Installer " + Version}) {
+	case 1:
+		if ui.self != nil {
+			selfUpdate()
+		} else {
+			checkSelfOnly()
+		}
+	case 2:
+		st.NoAutoCheck = !st.NoAutoCheck
+		saveSettings(st)
+		if st.NoAutoCheck {
+			setStatus("Won't look at GitHub when it opens — use Check GitHub", cMuted)
+		} else {
+			setStatus("Looks at GitHub every time it opens", cMuted)
+		}
+	case 4:
+		openLog(ui.root)
+	case 5:
+		openLog(ui.appsRoot)
+	case 7:
+		openURL("https://github.com/" + Repo)
+	}
+	redraw()
+}
+
+func openLog(root string) {
+	p := filepath.Join(root, metaDir, "install.log")
+	if !isFile(p) {
+		setStatus("No install log yet in "+root, cMuted)
+		return
+	}
+	openURL(p)
+}
+
+func checkSelfOnly() {
+	background("Checking for a new Studio Installer…", func(progress progressFn) (any, error) {
+		return checkSelf()
+	}, func(v any) {
+		ui.self = v.(*Remote)
+		if ui.self == nil {
+			setStatus("Studio Installer "+Version+" is the latest", cOK)
+			return
+		}
+		if ask(ui.hwnd, "Studio Installer", "Studio Installer "+ui.self.Version+" is out (you have "+Version+").\n\nUpdate now? It restarts by itself.") {
+			selfUpdate()
+		}
+	})
+}
+
+func gearIcon(dc uintptr, r rect, c uintptr) {
+	cx, cy := int(r.L)+r.w()/2, int(r.T)+r.h()/2
+	rad := S(7)
+	for i := 0; i < 8; i++ { // teeth
+		a := float64(i) * math.Pi / 4
+		x1, y1 := cx+int(float64(rad)*math.Cos(a)), cy+int(float64(rad)*math.Sin(a))
+		x2, y2 := cx+int(float64(rad+S(3))*math.Cos(a)), cy+int(float64(rad+S(3))*math.Sin(a))
+		line(dc, c, 2, point{int32(x1), int32(y1)}, point{int32(x2), int32(y2)})
+	}
+	pen := call(gdi, "CreatePen", 0, n(imax(1, S(2))), c)
+	o := call(gdi, "SelectObject", dc, pen)
+	ob := call(gdi, "SelectObject", dc, call(gdi, "GetStockObject", 5))
+	call(gdi, "Ellipse", dc, n(cx-rad), n(cy-rad), n(cx+rad+1), n(cy+rad+1))
+	call(gdi, "Ellipse", dc, n(cx-S(3)), n(cy-S(3)), n(cx+S(3)+1), n(cy+S(3)+1))
+	call(gdi, "SelectObject", dc, o)
+	call(gdi, "SelectObject", dc, ob)
+	call(gdi, "DeleteObject", pen)
+}
+
 func selfUpdate() {
 	if ui.self == nil {
 		return
@@ -716,6 +804,19 @@ func selfUpdate() {
 	background("Updating the installer…", func(progress progressFn) (any, error) {
 		return nil, applySelf(r, func(d, t int64) { progress(int(d>>10), int(t>>10), "Downloading the installer…") })
 	}, func(any) { call(user, "DestroyWindow", ui.hwnd) })
+}
+
+func actTest(a string) {
+	if a == "repaint-during-dialog" {
+		go func() {
+			for i := 0; i < 200; i++ {
+				time.Sleep(20 * time.Millisecond)
+				post(redraw)
+			}
+		}()
+		a = "locate"
+	}
+	act(a)
 }
 
 func act(a string) {
@@ -750,6 +851,8 @@ func act(a string) {
 		installFromFile()
 	case a == "self":
 		selfUpdate()
+	case a == "gear":
+		gearMenu()
 	case a == "repo":
 		if r := current(); r != nil {
 			openURL("https://github.com/" + r.app.Repo)
@@ -818,8 +921,19 @@ func paint(dc uintptr, w, h int) {
 	tw := textWidth(dc, "Studio Installer", fontTitle)
 	text(dc, R(S(52), 0, tw+S(4), top), "Studio Installer", cFg, fontTitle, dtLeft)
 	text(dc, R(S(58)+tw, S(2), S(60), top), "v"+Version, cDim, fontSmall, dtLeft)
-	bx := w - S(16) - S(118)
-	button(dc, R(bx, S(10), S(118), S(32)), "check", "Check GitHub", "Looks for new versions (also done when the window opens)", !ui.busy, false)
+	gx := w - S(16) - S(36)
+	gr := R(gx, S(10), S(36), S(32))
+	button(dc, gr, "gear", "", "Studio Installer: updates, install log", true, false)
+	gc := cMuted
+	if ui.hover == "gear" {
+		gc = cFg
+	}
+	gearIcon(dc, gr, gc)
+	if ui.self != nil {
+		roundBox(dc, R(int(gr.R)-S(10), int(gr.T)+S(4), S(7), S(7)), int64(cNew), int64(cNew), 8)
+	}
+	bx := gx - S(8) - S(118)
+	button(dc, R(bx, S(10), S(118), S(32)), "check", "Check GitHub", "Looks for new versions of everything (also done when the window opens)", !ui.busy, false)
 
 	y := top
 	if ui.self != nil {
@@ -1350,8 +1464,20 @@ func runUI() {
 	ui.status, ui.statusCol = "Studio drive  "+ui.root, cMuted
 	call(user, "ShowWindow", ui.hwnd, 5)
 	call(user, "UpdateWindow", ui.hwnd)
-	if os.Getenv("STINSTALLER_OFFLINE") == "" {
+	if os.Getenv("STINSTALLER_OFFLINE") == "" && !loadSettings().NoAutoCheck {
 		checkGitHub()
+	}
+	if act := os.Getenv("STINSTALLER_TEST_ACT"); act != "" { // CI: open a dialog while the GC runs hard
+		go func() {
+			time.Sleep(4 * time.Second)
+			post(func() { actTest(act) })
+		}()
+		go func() {
+			for {
+				runtime.GC()
+				time.Sleep(50 * time.Millisecond)
+			}
+		}()
 	}
 	var mm msg
 	for call(user, "GetMessageW", ptr(&mm), 0, 0, 0) > 0 {

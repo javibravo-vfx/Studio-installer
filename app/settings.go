@@ -9,9 +9,10 @@ import (
 )
 
 type Settings struct {
-	Root     string            `json:"root,omitempty"`
-	AppsRoot string            `json:"apps_root,omitempty"`
-	AppPaths map[string]string `json:"app_paths,omitempty"` // an app located by hand: its folder
+	Root        string            `json:"root,omitempty"`
+	AppsRoot    string            `json:"apps_root,omitempty"`
+	AppPaths    map[string]string `json:"app_paths,omitempty"`     // an app located by hand: its folder
+	NoAutoCheck bool              `json:"no_auto_check,omitempty"` // don't look at GitHub when the window opens
 }
 
 // loadAppPaths: the apps located by hand (Locate…) — used by appDir / rootFor.

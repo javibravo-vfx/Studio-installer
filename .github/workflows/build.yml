@@ -40,11 +40,17 @@ jobs:
         run: |
           mkdir -p dist
           go build -trimpath -ldflags="-s -w -H windowsgui" -o dist/StudioInstaller.exe ./app
+          # the portable ZIP, like the other apps: StudioInstaller\StudioInstaller.exe
+          v=$(cat app/VERSION | tr -d '[:space:]')
+          mkdir -p pkg/StudioInstaller
+          cp dist/StudioInstaller.exe pkg/StudioInstaller/
+          printf 'Studio Installer %s\r\n\r\nUnzip anywhere (e.g. T:\\.studio-toolbar\\StudioInstaller) and run StudioInstaller.exe.\r\nIt updates itself (gear menu > Check for updates).\r\nhttps://github.com/javibravo-vfx/Studio-installer\r\n' "$v" > pkg/StudioInstaller/README.txt
+          (cd pkg && zip -q -r "../dist/StudioInstaller_${v}_Windows_x64_Portable.zip" StudioInstaller)
           ls -la dist
       - uses: actions/upload-artifact@v4
         with:
           name: StudioInstaller-${{ github.sha }}
-          path: dist/StudioInstaller.exe
+          path: dist/
 
   windows:
     needs: build
@@ -83,6 +89,9 @@ jobs:
           & $exe --status --root "$env:RUNNER_TEMP\demo\.studio-toolbar" --apps-root $apps | Out-Host
           if (-not (Test-Path "$env:RUNNER_TEMP\demo\.studio-toolbar\max\StudioToolbar-max.py")) { throw "max not installed" }
           Get-Content "$env:RUNNER_TEMP\demo\.studio-toolbar\.stinstaller\install.log" | Out-Host
+      - name: Locate dialog doesn't crash (repaint + GC while open)
+        shell: powershell
+        run: ./scripts/dialog_test.ps1 -Exe "dist\StudioInstaller.exe" -Root "$env:RUNNER_TEMP\demo\.studio-toolbar" -AppsRoot "$env:RUNNER_TEMP\apps" -Out ".github\ci\locate-dialog.png"
       - name: Screenshot of the window
         shell: powershell
         run: |
@@ -93,7 +102,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/screenshot.png docs/screenshot-app.png
+          git add docs/screenshot.png docs/screenshot-app.png .github/ci/locate-dialog.png
           git diff --cached --quiet && exit 0
           git commit -m "docs: screenshot of the real window [skip ci]"
           git pull --rebase origin "${GITHUB_REF_NAME}"
@@ -113,5 +122,5 @@ jobs:
           cat .github/release-install.md >> notes.md
           # the old name too, so 0.1 / 0.2 (Studio Toolbar Installer) find their update
           cp dist/StudioInstaller.exe dist/StudioToolbarInstaller.exe
-          gh release create "v$v" dist/StudioInstaller.exe dist/StudioToolbarInstaller.exe --repo "${{ github.repository }}" \
+          gh release create "v$v" "dist/StudioInstaller_${v}_Windows_x64_Portable.zip" dist/StudioInstaller.exe dist/StudioToolbarInstaller.exe --repo "${{ github.repository }}" \
             --target "${{ github.sha }}" --title "Studio Installer $v" --notes-file notes.md
