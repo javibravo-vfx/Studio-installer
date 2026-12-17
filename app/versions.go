@@ -8,6 +8,7 @@ import (
 
 var verRe = regexp.MustCompile(`^v?(\d+(?:\.\d+)*)(.*)$`)
 var digitStart = regexp.MustCompile(`^\d`)
+var commitRe = regexp.MustCompile(`^[0-9a-f]{7,40}$`)
 
 type vkey struct {
 	nums  [6]int
@@ -38,6 +39,10 @@ func versionKey(v string) (vkey, bool) {
 func isNewer(available, current string) bool {
 	if current == "" || current == "?" {
 		return true
+	}
+	// a commit (shared library) that starts with digits must not be read as a number: 3abc123 after 7def456
+	if commitRe.MatchString(available) || commitRe.MatchString(current) {
+		return available != current
 	}
 	if !digitStart.MatchString(available) || !digitStart.MatchString(current) {
 		return available != current

@@ -1,5 +1,10 @@
 # Changelog — Studio Installer
 
+## 0.3.6
+- **Shared library updates weren't always seen**: its version is a commit (e.g. `7e1bb4f`), and a commit that
+  started with digits was compared as a number — `3abc123` after `7def456` looked older and the update was
+  skipped (also when a toolbar brings the shared library along). Commits are now only compared as different / same
+
 ## 0.3.5
 - **Choose the versions**: under THIS PC each version found (Maya 2025, Maya 2026, 3ds Max 2027…) has its own
   tick. Untick one and its hook comes out right away; Install on this PC and the automatic hooking leave it

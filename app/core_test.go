@@ -239,7 +239,7 @@ func TestNamesAndVersions(t *testing.T) {
 	for _, c := range []struct {
 		a, b string
 		want bool
-	}{{"2.22.0", "2.21.9", true}, {"2.9.0", "2.10.0", false}, {"0.10.0", "0.9.0", true}, {"4567def", "0123abc", true},
+	}{{"2.22.0", "2.21.9", true}, {"2.9.0", "2.10.0", false}, {"0.10.0", "0.9.0", true}, {"4567def", "0123abc", true}, {"3abc123", "7def456", true}, {"0469002", "7e1bb4f", true}, {"7e1bb4f", "7e1bb4f", false},
 		{"abc1234", "abc1234", false}, {"1.0.0", "", true}, {"1.0.0", "1.0.0b1", true}, {"1.0.0b1", "1.0.0", false}, {"2.22.0", "2.22.0", false}} {
 		if isNewer(c.a, c.b) != c.want {
 			t.Errorf("isNewer(%s, %s) != %v", c.a, c.b, c.want)
