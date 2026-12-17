@@ -1,5 +1,17 @@
 # Changelog — Studio Installer
 
+## 0.4.0
+- **New studio drive layout** (for Studio Toolbar for 3ds Max 3.0): `addons\` for add-ons and `scripts\` for your own
+  scripts, next to `max\` and `shared\`. Both are created when a toolbar is installed and never touched by updates
+- **Your scripts move out of `max\tools`**: the first 3ds Max toolbar that keeps its own tools in `max\tools\<tool>\`
+  moves every file and folder there that the installer didn't put (your scripts, DrivingLab…) to `scripts\`. Nothing is
+  deleted; a name already taken in `scripts\` gets ` (2)`. The window and the install log say what moved. Toolbars
+  from before 3.0 move nothing
+- **Add-ons**: gear menu › *Install add-on from a ZIP…* installs Max2ALL, DrivingLab, Studio Outliner… from the ZIP you
+  bought or were given (it has an `addon.json`) into `addons\<name>`. Installing a newer ZIP updates it, like the
+  toolbars: files that left the add-on are removed, files you added next to it stay. `--zips` takes add-on ZIPs too
+- Gear menu: *Open add-ons folder*, *Open scripts folder* and the add-ons on the drive with their versions
+
 ## 0.3.6
 - **Shared library updates weren't always seen**: its version is a commit (e.g. `7e1bb4f`), and a commit that
   started with digits was compared as a number — `3abc123` after `7def456` looked older and the update was

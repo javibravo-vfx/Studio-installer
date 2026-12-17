@@ -44,6 +44,7 @@ type Installed struct {
 type Report struct {
 	Version, Previous                 string
 	Written, Removed, Kept, Unchanged []string
+	Moved                             []string // the user's scripts moved from max\tools to scripts\ (3.0)
 }
 
 type Backup struct {
@@ -490,6 +491,9 @@ func installZip(root string, a *App, zipPath, version string, progress progressF
 	}
 	logLine(root, fmt.Sprintf("%s %s -> %s  (%d written, %d removed, %d kept)", a.Key, orDash(rep.Previous),
 		version, len(rep.Written), len(rep.Removed), len(rep.Kept)))
+	if !a.PC {
+		afterDriveInstall(root, a, newHash, rep)
+	}
 	return rep, nil
 }
 

@@ -425,6 +425,15 @@ func updateDone(v any) {
 		where = "Installed on this PC"
 	}
 	msg := where + "  ·  " + strings.Join(names, ", ")
+	moved := 0
+	for _, x := range res {
+		if x.err == nil && x.rep != nil {
+			moved += len(x.rep.Moved)
+		}
+	}
+	if moved > 0 {
+		msg += fmt.Sprintf("  ·  %d of your scripts moved from max\\tools to scripts\\", moved)
+	}
 	switch {
 	case len(bad) > 0 && len(names) == 0:
 		setStatus(strings.Join(bad, "  ·  "), cErr)
@@ -866,8 +875,18 @@ func gearMenu() {
 	if ui.busy {
 		upd = "-" + upd
 	}
-	switch popupMenu(ui.hwnd, int(p.X), int(p.Y), []string{upd, auto, "", "Install log (drive)", "Install log (this PC's apps)",
-		"", "Studio Installer on GitHub", "-Studio Installer " + Version}) {
+	addons := "Add-ons on the drive: none yet"
+	if list := installedAddons(ui.root); len(list) > 0 {
+		var names []string
+		for _, a := range list {
+			names = append(names, strings.TrimSpace(a.Name+" "+a.Version))
+		}
+		addons = "Add-ons on the drive: " + strings.Join(names, ", ")
+	}
+	choice := popupMenu(ui.hwnd, int(p.X), int(p.Y), []string{upd, auto, "", "Install log (drive)", "Install log (this PC's apps)",
+		"", "Studio Installer on GitHub", "-Studio Installer " + Version,
+		"", "Install add-on from a ZIP…", "Open add-ons folder", "Open scripts folder", "-" + addons})
+	switch choice {
 	case 1:
 		if ui.self != nil {
 			selfUpdate()
@@ -888,8 +907,43 @@ func gearMenu() {
 		openLog(ui.appsRoot)
 	case 7:
 		openURL("https://github.com/" + Repo)
+	case 10:
+		installAddonFromFile()
+	case 11, 12:
+		dir := filepath.Join(ui.root, addonsFolder)
+		if choice == 12 {
+			dir = filepath.Join(ui.root, scriptsFolder)
+		}
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			setStatus("Can't create "+dir+": "+errText(err), cErr)
+			break
+		}
+		openURL(dir)
 	}
 	redraw()
+}
+
+// installAddonFromFile: an add-on from the ZIP its seller / the studio gave (addon.json inside).
+func installAddonFromFile() {
+	if !ensureRoot() {
+		return
+	}
+	home, _ := os.UserHomeDir()
+	paths := pickZips(ui.hwnd, filepath.Join(home, "Downloads"), "Add-on ZIP (*.zip)", "*.zip")
+	if len(paths) == 0 {
+		return
+	}
+	p := paths[0]
+	info, err := identifyAddonZip(p)
+	if err != nil {
+		setStatus(filepath.Base(p)+": "+err.Error(), cWarn)
+		return
+	}
+	drive := ui.root
+	background("Installing the add-on "+info.Name+" "+info.Version+"…", func(progress progressFn) (any, error) {
+		_, rep, err := installAddonZip(drive, p, progress)
+		return []updRes{{addonApp(info), rep, err}}, nil
+	}, updateDone)
 }
 
 func openLog(root string) {

@@ -4,7 +4,7 @@
 
 | Where | What | Who does it |
 | :--- | :--- | :--- |
-| **Studio drive** — `T:\.studio-toolbar\` (click the path above the Studio Toolbars list to pick another folder) | the toolbars themselves, one folder each: `shared`, `max`, `nuke`, `maya`, `houdini`, `blender` | once for the studio, by anyone who can write there |
+| **Studio drive** — `T:\.studio-toolbar\` (click the path above the Studio Toolbars list to pick another folder) | the toolbars themselves, one folder each: `shared`, `max`, `nuke`, `maya`, `houdini`, `blender` — plus `addons` (add-ons, gear menu › Install add-on from a ZIP…) and `scripts` (your own scripts, never touched) | once for the studio, by anyone who can write there |
 | **This PC** — the programs | a small hook in each program so it loads the toolbar from the drive | once per PC and user |
 | **This PC** — the apps folder, `%LOCALAPPDATA%\Programs\StudioTools\` (click it above the Apps list to change it) | VFX Explorer, Photo Lite Fast, 3D Lite Fast — one folder each, side by side, plus Start menu ▸ Studio Tools | once per PC and user |
 

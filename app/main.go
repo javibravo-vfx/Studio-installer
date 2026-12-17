@@ -218,7 +218,16 @@ func cliZips(root, list string) int {
 		k, v, ok := identifyZip(p)
 		a := findApp(k)
 		if !ok || a == nil {
-			fmt.Printf("%s: not a release ZIP of these apps\n", p)
+			if info, rep, err := installAddonZip(root, p, nil); info != nil {
+				if err != nil {
+					fmt.Printf("%-8s ERROR %v\n", info.Name, err)
+					code = 2
+				} else {
+					fmt.Printf("%-8s %s -> %s  (add-on, %d written)\n", info.Name, orDash(rep.Previous), rep.Version, len(rep.Written))
+				}
+				continue
+			}
+			fmt.Printf("%s: not a release ZIP of these apps, nor an add-on\n", p)
 			code = 2
 			continue
 		}
