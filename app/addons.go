@@ -243,6 +243,11 @@ func syncMaxPackages(root string, env Env) ([]Done, error) {
 		}
 		want[strings.ToLower(a.Slug)] = true
 		target := filepath.Join(dst, a.Slug)
+		if pd := os.Getenv("ProgramData"); pd != "" && isDir(filepath.Join(pd, "Autodesk", "ApplicationPlugins", a.Slug)) {
+			// installed for every user with its own Install.bat: Max would load it twice
+			done = append(done, Done{a.Name, "already installed for all users (Install.bat) — left as it is"})
+			continue
+		}
 		if isDir(target) && !isFile(filepath.Join(target, pkgMark)) {
 			done = append(done, Done{a.Name, "already in " + target + " (installed by hand) — left as it is"})
 			continue

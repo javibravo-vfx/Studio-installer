@@ -199,4 +199,12 @@ func TestMaxPackageAddon(t *testing.T) {
 	if isDir(pk) || !isDir(hand) {
 		t.Error("uninstall")
 	}
+	// installed for all users with Install.bat (ProgramData): not copied again
+	pd := filepath.Join(tmp, "ProgramData")
+	os.MkdirAll(filepath.Join(pd, "Autodesk", "ApplicationPlugins", "StudioOutliner"), 0o755)
+	t.Setenv("ProgramData", pd)
+	done, _ = syncMaxPackages(root, env)
+	if isDir(pk) || len(done) == 0 || !strings.Contains(done[0].Msg, "all users") {
+		t.Errorf("ProgramData: %v", done)
+	}
 }
