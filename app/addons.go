@@ -113,6 +113,7 @@ func uniquePath(p string) string {
 
 type AddonInfo struct {
 	Name, Version, Slug, Prefix string
+	Kind                        string // "" (script, run from the drive) or "max-package" (Autodesk plugin package)
 }
 
 var slugRe = regexp.MustCompile(`[^A-Za-z0-9_\-]+`)
@@ -150,6 +151,7 @@ func identifyAddonZip(p string) (*AddonInfo, error) {
 	var m struct {
 		Name    string `json:"name"`
 		Version string `json:"version"`
+		Kind    string `json:"kind"`
 	}
 	if err := json.NewDecoder(rc).Decode(&m); err != nil {
 		return nil, fmt.Errorf("%s can't be read: %v", addonManifest, err)
@@ -165,7 +167,8 @@ func identifyAddonZip(p string) (*AddonInfo, error) {
 	if v == "" {
 		v = "?"
 	}
-	return &AddonInfo{Name: strings.TrimSpace(m.Name), Version: v, Slug: slug, Prefix: prefix}, nil
+	return &AddonInfo{Name: strings.TrimSpace(m.Name), Version: v, Slug: slug, Prefix: prefix,
+		Kind: strings.ToLower(strings.TrimSpace(m.Kind))}, nil
 }
 
 // addonApp: the App an add-on is installed as (<root>\addons\<slug>, its own stamp and backup).
@@ -199,14 +202,132 @@ func installedAddons(root string) []AddonInfo {
 		if err != nil {
 			continue
 		}
-		var m struct{ Name, Version string }
+		var m struct{ Name, Version, Kind string }
 		if json.Unmarshal(b, &m) != nil {
 			continue
 		}
 		if m.Name == "" {
 			m.Name = e.Name()
 		}
-		out = append(out, AddonInfo{Name: m.Name, Version: m.Version, Slug: e.Name()})
+		out = append(out, AddonInfo{Name: m.Name, Version: m.Version, Slug: e.Name(), Kind: strings.ToLower(m.Kind)})
 	}
 	return out
+}
+
+// ── plugin add-ons (kind "max-package") ──────────────────────────────────────
+// An Autodesk plugin package (PackageContents.xml + a build per Max version, e.g. Studio Outliner) is
+// only loaded by 3ds Max from an ApplicationPlugins folder of the PC. When 3ds Max is hooked on a PC
+// (Install on this PC), every such add-on of the drive is copied to the user's
+// %APPDATA%\Autodesk\ApplicationPlugins\<add-on> — no administrator needed — and kept in step with
+// the drive. A marker file says the folder is ours; folders without it are never touched.
+
+const maxPackageKind = "max-package"
+const pkgMark = ".studio-installer-addon"
+
+func maxPackagesDir(env Env) string {
+	return filepath.Join(env.AppData, "Autodesk", "ApplicationPlugins")
+}
+
+// syncMaxPackages copies the drive's plugin add-ons to this PC and removes the ones the drive no
+// longer has (only folders it put there).
+func syncMaxPackages(root string, env Env) ([]Done, error) {
+	var done []Done
+	if env.AppData == "" {
+		return nil, nil
+	}
+	dst := maxPackagesDir(env)
+	want := map[string]bool{}
+	for _, a := range installedAddons(root) {
+		if a.Kind != maxPackageKind {
+			continue
+		}
+		want[strings.ToLower(a.Slug)] = true
+		target := filepath.Join(dst, a.Slug)
+		if isDir(target) && !isFile(filepath.Join(target, pkgMark)) {
+			done = append(done, Done{a.Name, "already in " + target + " (installed by hand) — left as it is"})
+			continue
+		}
+		n, err := mirrorDir(filepath.Join(root, addonsFolder, a.Slug), target)
+		if err != nil {
+			return done, fmt.Errorf("%s: %v — close 3ds Max and try again", a.Name, err)
+		}
+		os.WriteFile(filepath.Join(target, pkgMark), []byte(a.Version+"\n"), 0o644)
+		msg := "plugin up to date"
+		if n > 0 {
+			msg = fmt.Sprintf("plugin %s copied to ApplicationPlugins — restart 3ds Max", a.Version)
+		}
+		done = append(done, Done{a.Name, msg})
+	}
+	entries, _ := os.ReadDir(dst)
+	for _, e := range entries {
+		p := filepath.Join(dst, e.Name())
+		if e.IsDir() && !want[strings.ToLower(e.Name())] && isFile(filepath.Join(p, pkgMark)) {
+			if err := os.RemoveAll(p); err != nil {
+				return done, fmt.Errorf("%s: %v — close 3ds Max and try again", e.Name(), err)
+			}
+			done = append(done, Done{e.Name(), "plugin removed (no longer on the drive)"})
+		}
+	}
+	return done, nil
+}
+
+// removeMaxPackages: Uninstall from this PC takes out the plugin add-ons it copied.
+func removeMaxPackages(env Env) []Done {
+	var done []Done
+	if env.AppData == "" {
+		return nil
+	}
+	dst := maxPackagesDir(env)
+	entries, _ := os.ReadDir(dst)
+	for _, e := range entries {
+		p := filepath.Join(dst, e.Name())
+		if e.IsDir() && isFile(filepath.Join(p, pkgMark)) && os.RemoveAll(p) == nil {
+			done = append(done, Done{e.Name(), "plugin removed"})
+		}
+	}
+	return done
+}
+
+// mirrorDir makes dst a copy of src (files that differ are copied, files src doesn't have are removed,
+// the marker kept). Returns how many files changed.
+func mirrorDir(src, dst string) (int, error) {
+	changed := 0
+	seen := map[string]bool{pkgMark: true}
+	err := filepath.Walk(src, func(p string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(src, p)
+		if info.IsDir() || rel == stampName {
+			return nil
+		}
+		seen[filepath.ToSlash(rel)] = true
+		t := filepath.Join(dst, rel)
+		if isFile(t) && hashOf(t) == hashOf(p) {
+			return nil
+		}
+		changed++
+		return copyFile(p, t)
+	})
+	if err != nil {
+		return changed, err
+	}
+	var stale []string
+	filepath.Walk(dst, func(p string, info os.FileInfo, err error) error {
+		if err == nil && !info.IsDir() {
+			rel, _ := filepath.Rel(dst, p)
+			if !seen[filepath.ToSlash(rel)] {
+				stale = append(stale, p)
+			}
+		}
+		return nil
+	})
+	for _, p := range stale {
+		if err := os.Remove(p); err != nil {
+			return changed, err
+		}
+		prune(filepath.Dir(p), dst)
+		changed++
+	}
+	return changed, nil
 }

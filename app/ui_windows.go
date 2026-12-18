@@ -942,6 +942,14 @@ func installAddonFromFile() {
 	drive := ui.root
 	background("Installing the add-on "+info.Name+" "+info.Version+"…", func(progress progressFn) (any, error) {
 		_, rep, err := installAddonZip(drive, p, progress)
+		if err == nil && info.Kind == maxPackageKind {
+			// a plugin: on this PC right away when 3ds Max is hooked here; other PCs get it with Install on this PC
+			if len(maxTargets(defaultEnv(), drive)) > 0 {
+				if _, perr := syncMaxPackages(drive, defaultEnv()); perr != nil {
+					err = perr
+				}
+			}
+		}
 		return []updRes{{addonApp(info), rep, err}}, nil
 	}, updateDone)
 }

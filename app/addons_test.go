@@ -135,3 +135,68 @@ func TestAddonZip(t *testing.T) {
 		t.Errorf("not an add-on: %v", err)
 	}
 }
+
+func TestMaxPackageAddon(t *testing.T) {
+	tmp := t.TempDir()
+	root := filepath.Join(tmp, ".studio-toolbar")
+	env := Env{AppData: filepath.Join(tmp, "AppData", "Roaming")}
+	z := mkzip(t, tmp, "StudioOutliner-v0.3.1.zip", "StudioOutliner", map[string]string{
+		"addon.json":              `{"name": "Studio Outliner", "version": "0.3.1", "kind": "max-package", "command": "StudioOutliner.toggle()"}`,
+		"PackageContents.xml":     "<x/>",
+		"Contents/2026/Outl.gup":  "v1",
+		"Contents/2027/Outl.gup":  "v1",
+		"Contents/scripts/SO.mcr": "-- m",
+	})
+	info, _, err := installAddonZip(root, z, nil)
+	if err != nil || info.Kind != "max-package" {
+		t.Fatalf("install: %+v %v", info, err)
+	}
+	pk := filepath.Join(env.AppData, "Autodesk", "ApplicationPlugins", "StudioOutliner")
+	// a package someone installed by hand with another name stays
+	hand := filepath.Join(env.AppData, "Autodesk", "ApplicationPlugins", "OtherPlugin")
+	os.MkdirAll(hand, 0o755)
+	done, err := syncMaxPackages(root, env)
+	if err != nil || !isFile(filepath.Join(pk, "Contents", "2027", "Outl.gup")) || !isFile(filepath.Join(pk, "PackageContents.xml")) {
+		t.Fatalf("sync: %v %v", done, err)
+	}
+	if n, _ := mirrorDir(filepath.Join(root, "addons", "StudioOutliner"), pk); n != 0 {
+		t.Errorf("second sync should change nothing, changed %d", n)
+	}
+	// update on the drive: a version dropped, a file changed
+	z2 := mkzip(t, tmp, "StudioOutliner-v0.4.0.zip", "StudioOutliner", map[string]string{
+		"addon.json":              `{"name": "Studio Outliner", "version": "0.4.0", "kind": "max-package"}`,
+		"PackageContents.xml":     "<x/>",
+		"Contents/2027/Outl.gup":  "v2",
+		"Contents/scripts/SO.mcr": "-- m",
+	})
+	installAddonZip(root, z2, nil)
+	syncMaxPackages(root, env)
+	if isFile(filepath.Join(pk, "Contents", "2026", "Outl.gup")) || read(filepath.Join(pk, "Contents", "2027", "Outl.gup")) != "v2" {
+		t.Error("update not mirrored")
+	}
+	if strings.TrimSpace(read(filepath.Join(pk, pkgMark))) != "0.4.0" {
+		t.Error("marker version")
+	}
+	// a folder of the same name put there by hand is left alone
+	os.RemoveAll(pk)
+	os.MkdirAll(pk, 0o755)
+	os.WriteFile(filepath.Join(pk, "mine.txt"), []byte("x"), 0o644)
+	done, _ = syncMaxPackages(root, env)
+	if isFile(filepath.Join(pk, "PackageContents.xml")) || !strings.Contains(done[0].Msg, "by hand") {
+		t.Errorf("by hand: %v", done)
+	}
+	os.RemoveAll(pk)
+	syncMaxPackages(root, env)
+	// gone from the drive → removed from the PC; uninstall removes ours, never the others
+	os.RemoveAll(filepath.Join(root, "addons", "StudioOutliner"))
+	syncMaxPackages(root, env)
+	if isDir(pk) || !isDir(hand) {
+		t.Error("removal: ours removed, others kept")
+	}
+	installAddonZip(root, z2, nil)
+	syncMaxPackages(root, env)
+	removeMaxPackages(env)
+	if isDir(pk) || !isDir(hand) {
+		t.Error("uninstall")
+	}
+}

@@ -943,6 +943,11 @@ func localInstall(root, dcc string, env Env) ([]Done, error) {
 			}
 			done = append(done, Done{t.Label, "startup script"})
 		}
+		pk, err := syncMaxPackages(root, env) // plugin add-ons (Studio Outliner…) → this PC's ApplicationPlugins
+		done = append(done, pk...)
+		if err != nil {
+			return done, err
+		}
 	case "nuke":
 		return nukeSync(root, env)
 	case "maya":
@@ -1040,6 +1045,7 @@ func localUninstall(root, dcc string, env Env) ([]Done, error) {
 				done = append(done, Done{t.Label, "startup script removed"})
 			}
 		}
+		done = append(done, removeMaxPackages(env)...)
 	case "nuke":
 		p := nukeInit(env)
 		if old, ok := readText(p); ok && strings.Contains(old, markBegin) {

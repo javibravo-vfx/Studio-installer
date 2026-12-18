@@ -10,6 +10,11 @@
 - **Add-ons**: gear menu › *Install add-on from a ZIP…* installs Max2ALL, DrivingLab, Studio Outliner… from the ZIP you
   bought or were given (it has an `addon.json`) into `addons\<name>`. Installing a newer ZIP updates it, like the
   toolbars: files that left the add-on are removed, files you added next to it stay. `--zips` takes add-on ZIPs too
+- **Plugin add-ons** (`"kind": "max-package"`, e.g. Studio Outliner): an Autodesk plugin package is only loaded from a
+  PC's ApplicationPlugins folder, so *Install on this PC* for 3ds Max also copies every plugin add-on of the drive to
+  `%APPDATA%\Autodesk\ApplicationPlugins\<add-on>` (no administrator needed) and keeps it in step with the drive —
+  updated, or removed when it leaves the drive. Installing a plugin add-on from its ZIP does it on this PC right away.
+  A folder of the same name installed by hand is left alone; *Uninstall from this PC* removes only the ones it copied
 - Gear menu: *Open add-ons folder*, *Open scripts folder* and the add-ons on the drive with their versions
 
 ## 0.3.6
