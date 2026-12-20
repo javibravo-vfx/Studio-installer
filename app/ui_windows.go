@@ -28,6 +28,7 @@ type hit struct {
 
 type row struct {
 	app     *App
+	found   *Found // a plugin installed before Studio Installer knew it (detect.go)
 	inst    *Installed
 	remote  *Remote
 	rerr    string
@@ -118,6 +119,10 @@ func refreshLocal() {
 	}
 	for _, r := range ui.rows {
 		r.inst = installedOn(rootOf(r.app), r.app)
+		r.found = nil
+		if r.app.Plugin != "" && r.inst == nil {
+			r.found = findPlugin(ui.root, ui.env, r.app)
+		}
 	}
 	redraw()
 }
@@ -157,6 +162,9 @@ func pluginKind(r *row) string {
 
 func pcSummary(r *row) (string, uintptr) {
 	if r.app.Plugin != "" {
+		if r.found != nil && r.found.OnPC {
+			return "✓  " + r.found.Version + "  · its own installer", cOK
+		}
 		if r.inst == nil {
 			return "—", cDim
 		}
@@ -1106,6 +1114,16 @@ func act(a string) {
 		openURL(dir)
 	case a == "pluginrm":
 		removePlugin()
+	case a == "adopt":
+		if r := current(); r != nil && r.found != nil {
+			if err := adoptPlugin(ui.root, r.app, r.found); err != nil {
+				setStatus(r.app.Label+": "+errText(err), cErr)
+			} else {
+				logLine(ui.root, "recognized as a plugin: "+r.app.Label+" "+r.found.Version)
+				setStatus(r.app.Label+" "+r.found.Version+" is a plugin now — SCRIPTS ▾ › Plugins", cOK)
+			}
+			refreshLocal()
+		}
 	case a == "self":
 		selfUpdate()
 	case a == "gear":
@@ -1275,6 +1293,8 @@ func paint(dc uintptr, w, h int) {
 		dv, dc2 := "—", cDim
 		if r.inst != nil {
 			dv, dc2 = r.inst.Version, cFg
+		} else if r.found != nil && len(r.found.Files) > 0 {
+			dv, dc2 = r.found.Version+"  · loose", cWarn
 		}
 		text(dc, R(cols[2], ry, cols[3]-cols[2]-S(8), rowH), dv, dc2, fontUI, dtLeft)
 		gt, gc := ghText(r)
@@ -1374,6 +1394,15 @@ func paintPluginDetails(dc uintptr, r *row, box rect) {
 	} else {
 		lines = append(lines, "Not on the drive yet")
 	}
+	if f := r.found; f != nil {
+		if len(f.Files) > 0 {
+			lines = append(lines, "Found "+r.app.Label+" "+f.Version+" loose in "+f.Where+" — the toolbar lists it as one of your scripts. "+
+				"Make it a plugin: it moves to its own folder with an addon.json and shows in SCRIPTS ▾ › Plugins")
+		} else if f.OnPC {
+			lines = append(lines, "On this PC: "+r.app.Label+" "+f.Version+", installed by its own installer ("+f.Where+"). "+
+				"To have it on the drive for every PC (and in SCRIPTS ▾), Install from ZIP…")
+		}
+	}
 	if r.app.Paid {
 		lines = append(lines, "Sold apart: pick the ZIP you got (Gumroad…). The same ZIP also has its own installer for a PC without Studio Installer")
 	}
@@ -1393,6 +1422,9 @@ func paintPluginDetails(dc uintptr, r *row, box rect) {
 	zl := "Install from ZIP…"
 	if r.inst != nil {
 		zl = "Update from ZIP…"
+	}
+	if r.found != nil && len(r.found.Files) > 0 {
+		btn("adopt", "Make it a plugin", "Moves "+r.app.Label+"'s files to "+appDir(ui.root, r.app)+" with an addon.json (nothing deleted)", !ui.busy, true)
 	}
 	btn("pluginzip", zl, "Pick "+r.app.Label+"'s ZIP: it goes to "+appDir(ui.root, r.app)+" and shows in the toolbar's SCRIPTS ▾", !ui.busy, r.inst == nil)
 	btn("plugfolder", "Open folder", appDir(ui.root, r.app), r.inst != nil, false)

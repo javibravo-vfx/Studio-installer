@@ -37,6 +37,14 @@ func afterDriveInstall(root string, a *App, files map[string]string, rep *Report
 	}
 	os.MkdirAll(filepath.Join(root, scriptsFolder, a.DCC), 0o755)
 	if a.Key == "max" {
+		defer func() { // plugins lying loose (DrivingLab's STM_DrivingLab.ms, Max2ALL.ms…) become plugins
+			if adopted := adoptLoosePlugins(root, defaultEnv()); len(adopted) > 0 {
+				if rep != nil {
+					rep.Moved = append(rep.Moved, adopted...)
+				}
+				logLine(root, "max: recognized as plugins: "+strings.Join(adopted, ", "))
+			}
+		}()
 		if moved := migrateScriptsLayout(root); len(moved) > 0 {
 			if rep != nil {
 				rep.Moved = append(rep.Moved, moved...)

@@ -52,7 +52,7 @@ func TestMaxScriptsMigration(t *testing.T) {
 			t.Errorf("new toolbar file missing: %s", rel)
 		}
 	}
-	for _, rel := range []string{"Rename (2).ms", "STM_DrivingLab.ms", "drivinglab_ui.py", "MyStuff/a.ms"} {
+	for _, rel := range []string{"Rename (2).ms", "DrivingLab/STM_DrivingLab.ms", "DrivingLab/drivinglab_ui.py", "DrivingLab/addon.json", "MyStuff/a.ms"} {
 		if !exists(filepath.Join(root, "scripts", "max", filepath.FromSlash(rel))) {
 			t.Errorf("not moved to scripts\\max: %s (moved %v)", rel, rep.Moved)
 		}
@@ -65,7 +65,7 @@ func TestMaxScriptsMigration(t *testing.T) {
 			t.Errorf("%s still in max\\tools", n)
 		}
 	}
-	if len(rep.Moved) != 4 {
+	if len(rep.Moved) != 5 { // 4 moved + DrivingLab recognized as a plugin
 		t.Errorf("moved %v", rep.Moved)
 	}
 	// a second update moves nothing more and keeps the toolbar's tool folders

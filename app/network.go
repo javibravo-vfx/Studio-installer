@@ -124,6 +124,12 @@ func installedOn(root string, a *App) *Installed {
 	if s := readStamp(root, a); s != nil {
 		return &Installed{s.Version, s.Date, s.By, true}
 	}
+	if a.Plugin != "" { // a plugin put there by hand (or adopted): its addon.json says the version
+		if v := pluginVersion(d); v != "" {
+			return &Installed{Version: v}
+		}
+		return nil
+	}
 	ver := ""
 	for _, c := range []struct {
 		name string

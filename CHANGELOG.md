@@ -1,5 +1,11 @@
 # Changelog — Studio Installer
 
+## 0.5.1
+- 3ds Max section recognizes plugins installed before Studio Installer knew them, with their version:
+  - DrivingLab (STM_DrivingLab.ms) and Max2ALL (Max2ALL.ms / Max2ALL_Install.ms) lying loose in scripts\max, max\tools or scripts\ — shown as "x.y.z · loose"; "Make it a plugin" moves them to scripts\max\<name>\ with an addon.json (also done on the 3ds Max toolbar's update). The toolbar then lists them in SCRIPTS ▾ › Plugins, not in Your scripts.
+  - Max2ALL installed on this PC by its own installer (3ds Max's user scripts\Max2ALL) and Studio Outliner installed by its Install.bat (ProgramData\Autodesk\ApplicationPlugins): THIS PC shows "✓ x.y.z · its own installer".
+- A plugin folder's addon.json gives its version on the drive.
+
 ## 0.5.0
 - **New section: 3ds Max** (between Studio Toolbars and Apps) — the plugins and scripts that don't come with the
   toolbar: **Max2ALL**, **DrivingLab**, **Studio Outliner**, each with its version on the drive and, when it's sold apart,
