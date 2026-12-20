@@ -57,6 +57,13 @@ func TestFindAndAdoptPlugins(t *testing.T) {
 	if len(list) != 2 {
 		t.Errorf("toolbar's plugins: %+v", list)
 	}
+	// DrivingLab 2.7.2+: DrivingLab.ms (no STM_)
+	root3 := filepath.Join(tmp, "r3")
+	os.MkdirAll(filepath.Join(root3, "scripts", "max"), 0o755)
+	os.WriteFile(filepath.Join(root3, "scripts", "max", "DrivingLab.ms"), []byte("global CR_version = \"2.7.2\"\n"), 0o644)
+	if f := findPlugin(root3, env, dl); f == nil || f.Version != "2.7.2" || f.Entry != "DrivingLab.ms" {
+		t.Errorf("DrivingLab.ms: %+v", f)
+	}
 	// a DrivingLab folder without addon.json: only the addon.json is added, the files stay put
 	os.RemoveAll(filepath.Join(smax, "DrivingLab", addonManifest))
 	if f := findPlugin(root, env, dl); f == nil || adoptPlugin(root, dl, f) != nil ||

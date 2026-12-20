@@ -3,7 +3,7 @@ package main
 // Plugins installed before Studio Installer knew them: recognized, with their version, and turned into a plugin of
 // the drive (scripts\max\<name>\ + addon.json) — so the toolbar's SCRIPTS ▾ lists them as Plugins, not as loose scripts.
 //
-//	DrivingLab       STM_DrivingLab.ms (+ drivinglab_ui.py) loose in scripts\max, max\tools or scripts\ — CR_version
+//	DrivingLab       DrivingLab.ms (STM_DrivingLab.ms until 2.7.1) (+ drivinglab_ui.py) loose in scripts\max, max\tools or scripts\ — CR_version
 //	Max2ALL          Max2ALL.ms (portable) / Max2ALL_Install.ms loose — "-- Max2ALL x.y.z"; or installed on this PC
 //	                 by its own installer (3ds Max's user scripts\Max2ALL) — max2all\core.py VERSION
 //	Studio Outliner  installed on this PC by its Install.bat (ProgramData\Autodesk\ApplicationPlugins) — AppVersion
@@ -41,8 +41,12 @@ type loose struct {
 }
 
 var looseKnown = map[string][]loose{
-	"addon-drivinglab": {{entry: "STM_DrivingLab.ms", re: reCRVersion, extra: []string{"drivinglab_ui.py", "README.md"},
-		desc: "Car rig: wheels, body shake and road surfaces", glyph: "driving"}},
+	"addon-drivinglab": {
+		{entry: "DrivingLab.ms", re: reCRVersion, extra: []string{"drivinglab_ui.py", "README.md"},
+			desc: "Car rig: wheels, body shake and road surfaces", glyph: "driving"},
+		{entry: "STM_DrivingLab.ms", re: reCRVersion, extra: []string{"drivinglab_ui.py", "README.md"}, // its name until 2.7.1
+			desc: "Car rig: wheels, body shake and road surfaces", glyph: "driving"},
+	},
 	"addon-max2all": {
 		{entry: "Max2ALL.ms", re: reM2AHeader, extra: []string{"Max2ALL_Install.ms", "Max2ALL Guide.html", "LICENSE.txt"},
 			desc: "Send cameras, lights and objects to After Effects, Nuke, Fusion, Blender and Houdini", glyph: "camera"},
