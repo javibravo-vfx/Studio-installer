@@ -81,6 +81,17 @@ func TestMaxScriptsMigration(t *testing.T) {
 	if err != nil || len(rep.Moved) != 0 || !exists(filepath.Join(maxTools, "overscan", "overscan.ms")) {
 		t.Errorf("second update: %v moved=%v", err, rep.Moved)
 	}
+	// a plugin in max\tools survives the toolbar's updates and isn't moved out
+	pl := filepath.Join(maxTools, "Max2ALL")
+	os.MkdirAll(pl, 0o755)
+	os.WriteFile(filepath.Join(pl, "addon.json"), []byte(`{"name":"Max2ALL","version":"1.0.0","entry":"Max2ALL.ms"}`), 0o644)
+	os.WriteFile(filepath.Join(pl, "Max2ALL.ms"), []byte("--"), 0o644)
+	v32 := map[string]string{"StudioToolbar-max.py": "VERSION = \"3.3.0\"\n", "tools/overscan/overscan.ms": "-- 33\n",
+		"tools/overscan/ui.py": "# 3\n", "tools/magictools/magictools.ms": "-- 3\n"}
+	rep, err = installZip(root, a, mkzip(t, tmp, "StudioToolbar-max-3.3.0.zip", "StudioToolbar-max", v32), "3.3.0", nil)
+	if err != nil || !exists(filepath.Join(pl, "Max2ALL.ms")) || !exists(filepath.Join(pl, "addon.json")) || exists(filepath.Join(maxTools, "superattach")) {
+		t.Errorf("toolbar update and the plugins in max\\tools: %v moved=%v", err, rep.Moved)
+	}
 }
 
 // 3.0 → 3.1: the plugins of addons\ and the loose files of scripts\ go to scripts\max; other programs' folders stay
