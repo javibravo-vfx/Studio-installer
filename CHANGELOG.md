@@ -1,5 +1,19 @@
 # Changelog — Studio Installer
 
+## 0.5.0
+- **New section: 3ds Max** (between Studio Toolbars and Apps) — the plugins and scripts that don't come with the
+  toolbar: **Max2ALL**, **DrivingLab**, **Studio Outliner**, each with its version on the drive and, when it's sold apart,
+  **Install from ZIP…** / **Update from ZIP…** right on it (no need for the gear), *Open folder* and *Remove…*.
+  Paid ones are never looked up on GitHub. Studio Outliner shows whether it's in this PC's ApplicationPlugins
+- **One folder per program for scripts**: plugins go to `scripts\max\<name>` (a folder with `addon.json`) next to your
+  own scripts — what the toolbar's new SCRIPTS ▾ lists. `scripts\blender · houdini · maya · nuke` for the others
+- **Moves the 3.0 layout once** (with the 3ds Max toolbar's update): the plugins of `addons\` and the loose files /
+  folders of `scripts\` go to `scripts\max\` — nothing deleted, a name already there gets ` (2)`, other programs'
+  folders stay. Scripts left in `max\tools` go straight to `scripts\max\`
+- Gear: *Install a plugin from a ZIP…* · *Open the 3ds Max scripts folder*
+- The ZIP sold on Gumroad is the same one Studio Installer takes (Max2ALL: `addon.json` + its own `Max2ALL_Install.ms`
+  for a PC without Studio Installer)
+
 ## 0.4.0
 - **New studio drive layout** (for Studio Toolbar for 3ds Max 3.0): `addons\` for add-ons and `scripts\` for your own
   scripts, next to `max\` and `shared\`. Both are created when a toolbar is installed and never touched by updates

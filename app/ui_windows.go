@@ -146,7 +146,28 @@ func newer(r *row) bool {
 	return r.remote != nil && r.inst != nil && isNewer(r.remote.Version, r.inst.Version)
 }
 
+func pluginKind(r *row) string {
+	for _, a := range installedAddons(ui.root) {
+		if strings.EqualFold("addon-"+a.Slug, r.app.Key) {
+			return a.Kind
+		}
+	}
+	return ""
+}
+
 func pcSummary(r *row) (string, uintptr) {
+	if r.app.Plugin != "" {
+		if r.inst == nil {
+			return "—", cDim
+		}
+		if pluginKind(r) == maxPackageKind {
+			if isDir(filepath.Join(maxPackagesDir(ui.env), filepath.Base(r.app.Folder))) {
+				return "✓  in ApplicationPlugins", cOK
+			}
+			return "3ds Max › Install on this PC", cWarn
+		}
+		return "read from the drive", cDim
+	}
 	if r.app.PC {
 		if r.inst == nil {
 			return "not installed", cDim
@@ -202,6 +223,12 @@ func pcSummary(r *row) (string, uintptr) {
 }
 
 func ghText(r *row) (string, uintptr) {
+	if r.app.Paid {
+		if r.inst == nil {
+			return "Install from ZIP…", cAccent
+		}
+		return "from its ZIP", cDim
+	}
 	switch {
 	case r.rerr != "":
 		return "can't reach", cErr
@@ -232,6 +259,9 @@ func checkGitHub() {
 		var mu sync.Mutex
 		var wg sync.WaitGroup
 		for i := range Apps {
+			if Apps[i].Paid {
+				continue // sold apart: installed from its ZIP
+			}
 			wg.Add(1)
 			go func(a *App) {
 				defer wg.Done()
@@ -875,17 +905,17 @@ func gearMenu() {
 	if ui.busy {
 		upd = "-" + upd
 	}
-	addons := "Add-ons on the drive: none yet"
+	addons := "Plugins on the drive: none yet"
 	if list := installedAddons(ui.root); len(list) > 0 {
 		var names []string
 		for _, a := range list {
 			names = append(names, strings.TrimSpace(a.Name+" "+a.Version))
 		}
-		addons = "Add-ons on the drive: " + strings.Join(names, ", ")
+		addons = "Plugins on the drive: " + strings.Join(names, ", ")
 	}
 	choice := popupMenu(ui.hwnd, int(p.X), int(p.Y), []string{upd, auto, "", "Install log (drive)", "Install log (this PC's apps)",
 		"", "Studio Installer on GitHub", "-Studio Installer " + Version,
-		"", "Install add-on from a ZIP…", "Open add-ons folder", "Open scripts folder", "-" + addons})
+		"", "Install a plugin from a ZIP…", "Open the 3ds Max scripts folder", "-", "-" + addons})
 	switch choice {
 	case 1:
 		if ui.self != nil {
@@ -909,11 +939,8 @@ func gearMenu() {
 		openURL("https://github.com/" + Repo)
 	case 10:
 		installAddonFromFile()
-	case 11, 12:
-		dir := filepath.Join(ui.root, addonsFolder)
-		if choice == 12 {
-			dir = filepath.Join(ui.root, scriptsFolder)
-		}
+	case 11:
+		dir := filepath.Join(ui.root, scriptsFolder, "max")
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			setStatus("Can't create "+dir+": "+errText(err), cErr)
 			break
@@ -952,6 +979,29 @@ func installAddonFromFile() {
 		}
 		return []updRes{{addonApp(info), rep, err}}, nil
 	}, updateDone)
+}
+
+// removePlugin: a plugin off the drive (and, for a 3ds Max plugin package, off this PC's ApplicationPlugins).
+func removePlugin() {
+	r := current()
+	if r == nil || r.app.Plugin == "" || r.inst == nil {
+		return
+	}
+	dir := appDir(ui.root, r.app)
+	if !ask(ui.hwnd, "Remove "+r.app.Label, "Take "+r.app.Label+" off the drive?\n\n"+dir+"\n\nEvery PC loses it from SCRIPTS ▾. "+
+		"Its ZIP brings it back.") {
+		return
+	}
+	if err := os.RemoveAll(dir); err != nil {
+		setStatus(r.app.Label+": "+errText(err)+" — close 3ds Max and try again", cErr)
+		return
+	}
+	if len(maxTargets(ui.env, ui.root)) > 0 {
+		syncMaxPackages(ui.root, ui.env)
+	}
+	logLine(ui.root, "plugin removed: "+r.app.Label)
+	refreshLocal()
+	setStatus(r.app.Label+" removed from the drive", cOK)
 }
 
 func openLog(root string) {
@@ -1045,6 +1095,17 @@ func act(a string) {
 		doRollback()
 	case a == "zip":
 		installFromFile()
+	case a == "pluginzip":
+		installAddonFromFile()
+	case a == "plugdir", a == "plugfolder":
+		dir := filepath.Join(ui.root, scriptsFolder, "max")
+		if r := current(); a == "plugfolder" && r != nil && r.app.Plugin != "" {
+			dir = appDir(ui.root, r.app)
+		}
+		os.MkdirAll(dir, 0o755)
+		openURL(dir)
+	case a == "pluginrm":
+		removePlugin()
 	case a == "self":
 		selfUpdate()
 	case a == "gear":
@@ -1186,6 +1247,11 @@ func paint(dc uintptr, w, h int) {
 			group("Studio Toolbars", ui.root, "root",
 				"The studio drive: the toolbars live here for everyone (every PC reads them from here) — click to pick another folder",
 				dc2, []string{"ON THE DRIVE", "GITHUB", "THIS PC"})
+		} else if r.app.Plugin != "" && ui.rows[i-1].app.Plugin == "" {
+			ry += S(10)
+			group("3ds Max", filepath.Join(ui.root, scriptsFolder, r.app.Plugin), "plugdir",
+				"Plugins and scripts for 3ds Max (SCRIPTS ▾ of the toolbar) — click to open the folder; your own scripts go there too",
+				cMuted, []string{"ON THE DRIVE", "GET IT", "THIS PC"})
 		} else if r.app.PC && !ui.rows[i-1].app.PC {
 			ry += S(10)
 			group("Apps", ui.appsRoot, "approot",
@@ -1201,8 +1267,10 @@ func paint(dc uintptr, w, h int) {
 		}
 		addHit(rr, fmt.Sprintf("row:%d", i), "", true)
 		cb := R(cols[0], ry+(rowH-S(15))/2, S(15), S(15))
-		addHit(R(0, ry, cols[1]-S(4), rowH), fmt.Sprintf("chk:%d", i), "Tick for Update / Install on this PC", !ui.busy)
-		checkbox(dc, cb, r.checked)
+		if !r.app.Paid {
+			addHit(R(0, ry, cols[1]-S(4), rowH), fmt.Sprintf("chk:%d", i), "Tick for Update / Install on this PC", !ui.busy)
+			checkbox(dc, cb, r.checked)
+		}
 		text(dc, R(cols[1], ry, cols[2]-cols[1]-S(8), rowH), r.app.Label, cFg, fontBold, dtLeft)
 		dv, dc2 := "—", cDim
 		if r.inst != nil {
@@ -1288,6 +1356,58 @@ func paint(dc uintptr, w, h int) {
 	text(dc, R(S(30), sy, w-S(60)-pw, statusH), msg, mc, fontUI, dtLeft)
 }
 
+// paintPluginDetails: a plugin of the 3ds Max section — its ZIP, its folder, remove.
+func paintPluginDetails(dc uintptr, r *row, box rect) {
+	x, y, w := int(box.L), int(box.T), box.w()
+	text(dc, R(x, y, w, S(26)), r.app.Label, cFg, fontTitle, dtLeft)
+	y += S(30)
+	if r.app.About != "" {
+		y += textWrap(dc, R(x, y, w, S(200)), r.app.About, cMuted, fontUI, true) + S(6)
+	}
+	lines := []string{"Drive  " + appDir(ui.root, r.app)}
+	if r.inst != nil {
+		s := "Installed " + r.inst.Version
+		if r.inst.Date != "" {
+			s += "  ·  " + r.inst.Date
+		}
+		lines = append(lines, s)
+	} else {
+		lines = append(lines, "Not on the drive yet")
+	}
+	if r.app.Paid {
+		lines = append(lines, "Sold apart: pick the ZIP you got (Gumroad…). The same ZIP also has its own installer for a PC without Studio Installer")
+	}
+	for _, l := range lines {
+		y += textWrap(dc, R(x, y, w, S(400)), l, cMuted, fontUI, true) + S(3)
+	}
+	y += S(10)
+	bx := x
+	btn := func(act, label, tip string, en, prim bool) {
+		bw := textWidth(dc, label, fontUI) + S(24)
+		if bx > x && bx+bw > x+w {
+			bx, y = x, y+S(34)
+		}
+		button(dc, R(bx, y, bw, S(28)), act, label, tip, en, prim)
+		bx += bw + S(6)
+	}
+	zl := "Install from ZIP…"
+	if r.inst != nil {
+		zl = "Update from ZIP…"
+	}
+	btn("pluginzip", zl, "Pick "+r.app.Label+"'s ZIP: it goes to "+appDir(ui.root, r.app)+" and shows in the toolbar's SCRIPTS ▾", !ui.busy, r.inst == nil)
+	btn("plugfolder", "Open folder", appDir(ui.root, r.app), r.inst != nil, false)
+	btn("pluginrm", "Remove…", "Takes it off the drive (every PC loses it from SCRIPTS ▾)", !ui.busy && r.inst != nil, false)
+	y += S(42)
+	y = section(dc, x, y, w, "THIS PC")
+	pt, pc := pcSummary(r)
+	if pluginKind(r) == maxPackageKind {
+		pt += "  ·  a plugin for 3ds Max 2025–2027: copied to this PC's ApplicationPlugins with 3ds Max › Install on this PC (restart 3ds Max)"
+	} else if r.inst != nil {
+		pt = "Nothing to install here — the toolbar reads it from the drive (SCRIPTS ▾)"
+	}
+	textWrap(dc, R(x, y, w, S(200)), pt, pc, fontUI, true)
+}
+
 func section(dc uintptr, x, y, w int, s string) int {
 	text(dc, R(x, y, w, S(18)), s, cDim, fontHead, dtLeft)
 	return y + S(24)
@@ -1295,6 +1415,10 @@ func section(dc uintptr, x, y, w int, s string) int {
 
 func paintDetails(dc uintptr, r *row, box rect) {
 	x, y, w := int(box.L), int(box.T), box.w()
+	if r.app.Plugin != "" {
+		paintPluginDetails(dc, r, box)
+		return
+	}
 	title := "Studio Toolbar for " + r.app.Label
 	switch {
 	case r.app.PC:

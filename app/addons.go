@@ -25,8 +25,8 @@ import (
 )
 
 const (
-	addonsFolder  = "addons"
-	scriptsFolder = "scripts"
+	addonsFolder  = "addons"  // 3.0: plugins were here — moved to scripts\max
+	scriptsFolder = "scripts" // scripts\<dcc>: plugins (a folder with addon.json) + the user's own scripts
 	addonManifest = "addon.json"
 )
 
@@ -35,17 +35,22 @@ func afterDriveInstall(root string, a *App, files map[string]string, rep *Report
 	if a.DCC == "" {
 		return
 	}
-	os.MkdirAll(filepath.Join(root, addonsFolder), 0o755)
-	os.MkdirAll(filepath.Join(root, scriptsFolder), 0o755)
+	os.MkdirAll(filepath.Join(root, scriptsFolder, a.DCC), 0o755)
 	if a.Key == "max" {
+		if moved := migrateScriptsLayout(root); len(moved) > 0 {
+			if rep != nil {
+				rep.Moved = append(rep.Moved, moved...)
+			}
+			logLine(root, fmt.Sprintf("max: %d plugin(s) / script(s) moved to scripts\\max (%s)", len(moved), strings.Join(moved, ", ")))
+		}
 		moved, err := migrateMaxScripts(root, a, files)
 		if rep != nil {
 			rep.Moved = append(rep.Moved, moved...)
 		}
 		if err != nil {
-			logLine(root, "max: moving your scripts to scripts\\ stopped: "+err.Error())
+			logLine(root, "max: moving your scripts to scripts\\max stopped: "+err.Error())
 		} else if len(moved) > 0 {
-			logLine(root, fmt.Sprintf("max: %d of your scripts moved from max\\tools to scripts\\ (%s)", len(moved),
+			logLine(root, fmt.Sprintf("max: %d of your scripts moved from max\\tools to scripts\\max (%s)", len(moved),
 				strings.Join(moved, ", ")))
 		}
 	}
@@ -74,7 +79,7 @@ func migrateMaxScripts(root string, a *App, files map[string]string) ([]string, 
 	if err != nil {
 		return nil, nil
 	}
-	dst := filepath.Join(root, scriptsFolder)
+	dst := filepath.Join(root, scriptsFolder, "max")
 	if err := os.MkdirAll(dst, 0o755); err != nil {
 		return nil, err
 	}
@@ -92,6 +97,45 @@ func migrateMaxScripts(root string, a *App, files map[string]string) ([]string, 
 	}
 	sort.Strings(moved)
 	return moved, nil
+}
+
+// dccScriptDirs: the folders of scripts\ that belong to a program (the rest is from 3.0, when scripts\ was 3ds Max's)
+var dccScriptDirs = map[string]bool{"max": true, "blender": true, "houdini": true, "maya": true, "nuke": true}
+
+// migrateScriptsLayout (3.1): 3ds Max's plugins and scripts go to scripts\max — the plugins of addons\ and the loose
+// files / folders of scripts\ (3.0). A name already there keeps both ("name (2)"). Returns what moved.
+func migrateScriptsLayout(root string) []string {
+	dst := filepath.Join(root, scriptsFolder, "max")
+	if os.MkdirAll(dst, 0o755) != nil {
+		return nil
+	}
+	var moved []string
+	move := func(from string, skip func(string) bool) {
+		entries, err := os.ReadDir(from)
+		if err != nil {
+			return
+		}
+		for _, e := range entries {
+			name := e.Name()
+			if skip(name) || strings.HasPrefix(name, ".") {
+				continue
+			}
+			target := filepath.Join(dst, name)
+			if _, err := os.Stat(target); err == nil {
+				target = uniquePath(target)
+			}
+			if os.Rename(filepath.Join(from, name), target) == nil {
+				moved = append(moved, filepath.Base(target))
+			}
+		}
+	}
+	move(filepath.Join(root, addonsFolder), func(string) bool { return false })
+	move(filepath.Join(root, scriptsFolder), func(n string) bool { return dccScriptDirs[strings.ToLower(n)] })
+	if entries, err := os.ReadDir(filepath.Join(root, addonsFolder)); err == nil && len(entries) == 0 {
+		os.Remove(filepath.Join(root, addonsFolder))
+	}
+	sort.Strings(moved)
+	return moved
 }
 
 // uniquePath: p, or "name (2).ext", "name (3).ext"… when p is taken.
@@ -114,6 +158,7 @@ func uniquePath(p string) string {
 type AddonInfo struct {
 	Name, Version, Slug, Prefix string
 	Kind                        string // "" (script, run from the drive) or "max-package" (Autodesk plugin package)
+	Dir                         string // where it is on the drive (installedAddons)
 }
 
 var slugRe = regexp.MustCompile(`[^A-Za-z0-9_\-]+`)
@@ -171,10 +216,17 @@ func identifyAddonZip(p string) (*AddonInfo, error) {
 		Kind: strings.ToLower(strings.TrimSpace(m.Kind))}, nil
 }
 
-// addonApp: the App an add-on is installed as (<root>\addons\<slug>, its own stamp and backup).
+// addonApp: the App an add-on is installed as (<root>\scripts\max\<slug>, its own stamp and backup) — the plugin
+// of the 3ds Max section when it's one of them.
 func addonApp(info *AddonInfo) *App {
-	return &App{Key: "addon-" + strings.ToLower(info.Slug), Label: info.Name, Folder: addonsFolder + "/" + info.Slug,
-		Kind: "addon", ZipPrefix: info.Prefix}
+	key := "addon-" + strings.ToLower(info.Slug)
+	if a := findApp(key); a != nil && a.Plugin != "" {
+		c := *a
+		c.ZipPrefix = info.Prefix
+		return &c
+	}
+	return &App{Key: key, Label: info.Name, Folder: scriptsFolder + "/max/" + info.Slug,
+		Kind: "addon", ZipPrefix: info.Prefix, Plugin: "max"}
 }
 
 // installAddonZip installs (or updates) an add-on from its ZIP into <root>\addons\<name>.
@@ -183,22 +235,31 @@ func installAddonZip(root, p string, progress progressFn) (*AddonInfo, *Report, 
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := os.MkdirAll(filepath.Join(root, addonsFolder), 0o755); err != nil {
-		return info, nil, permErr(err, filepath.Join(root, addonsFolder))
+	if err := os.MkdirAll(filepath.Join(root, scriptsFolder, "max"), 0o755); err != nil {
+		return info, nil, permErr(err, filepath.Join(root, scriptsFolder, "max"))
 	}
 	rep, err := installZip(root, addonApp(info), p, info.Version, progress)
 	return info, rep, err
 }
 
-// installedAddons: the add-ons on the drive, by folder name → name and version.
+// installedAddons: the plugins on the drive (scripts\max, and addons\ until it's migrated), by folder → name, version.
 func installedAddons(root string) []AddonInfo {
 	var out []AddonInfo
-	entries, _ := os.ReadDir(filepath.Join(root, addonsFolder))
+	seen := map[string]bool{}
+	for _, base := range []string{filepath.Join(root, scriptsFolder, "max"), filepath.Join(root, addonsFolder)} {
+		out = append(out, addonsIn(base, seen)...)
+	}
+	return out
+}
+
+func addonsIn(base string, seen map[string]bool) []AddonInfo {
+	var out []AddonInfo
+	entries, _ := os.ReadDir(base)
 	for _, e := range entries {
-		if !e.IsDir() {
+		if !e.IsDir() || seen[strings.ToLower(e.Name())] {
 			continue
 		}
-		b, err := os.ReadFile(filepath.Join(root, addonsFolder, e.Name(), addonManifest))
+		b, err := os.ReadFile(filepath.Join(base, e.Name(), addonManifest))
 		if err != nil {
 			continue
 		}
@@ -209,7 +270,9 @@ func installedAddons(root string) []AddonInfo {
 		if m.Name == "" {
 			m.Name = e.Name()
 		}
-		out = append(out, AddonInfo{Name: m.Name, Version: m.Version, Slug: e.Name(), Kind: strings.ToLower(m.Kind)})
+		seen[strings.ToLower(e.Name())] = true
+		out = append(out, AddonInfo{Name: m.Name, Version: m.Version, Slug: e.Name(), Kind: strings.ToLower(m.Kind),
+			Dir: filepath.Join(base, e.Name())})
 	}
 	return out
 }
@@ -252,7 +315,7 @@ func syncMaxPackages(root string, env Env) ([]Done, error) {
 			done = append(done, Done{a.Name, "already in " + target + " (installed by hand) — left as it is"})
 			continue
 		}
-		n, err := mirrorDir(filepath.Join(root, addonsFolder, a.Slug), target)
+		n, err := mirrorDir(a.Dir, target)
 		if err != nil {
 			return done, fmt.Errorf("%s: %v — close 3ds Max and try again", a.Name, err)
 		}
