@@ -1,5 +1,8 @@
 # Changelog — Studio Installer
 
+## 0.5.2
+- DrivingLab recognized as `DrivingLab.ms` too (its name from 2.7.2; `STM_DrivingLab.ms` before)
+
 ## 0.5.1
 - 3ds Max section recognizes plugins installed before Studio Installer knew them, with their version:
   - DrivingLab (STM_DrivingLab.ms) and Max2ALL (Max2ALL.ms / Max2ALL_Install.ms) lying loose in scripts\max, max\tools or scripts\ — shown as "x.y.z · loose"; "Make it a plugin" moves them to scripts\max\<name>\ with an addon.json (also done on the 3ds Max toolbar's update). The toolbar then lists them in SCRIPTS ▾ › Plugins, not in Your scripts.
