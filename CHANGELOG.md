@@ -1,5 +1,13 @@
 # Changelog — Studio Installer
 
+## 0.6.0 — 3ds Max plugins in max\tools
+- Plugins install in `max\tools\<name>` (with the toolbar's tools — TOOLS ▾), not `scripts\max`, which is only the
+  user's scripts (SCRIPTS ▾). Install from ZIP… and Make it a plugin put them there
+- When the window opens (and with the 3ds Max toolbar's update), plugins already in `scripts\max` or `addons\` move to
+  `max\tools`; loose DrivingLab / Max2ALL become plugins there. Your scripts and folders without `addon.json` stay
+- Updating the toolbar never touches the plugins in `max\tools` (only the toolbar's own files are replaced)
+- Gear: *Open the 3ds Max tools folder* and *Open the 3ds Max scripts folder*
+
 ## 0.5.2
 - DrivingLab recognized as `DrivingLab.ms` too (its name from 2.7.2; `STM_DrivingLab.ms` before)
 

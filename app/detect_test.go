@@ -41,9 +41,13 @@ func TestFindAndAdoptPlugins(t *testing.T) {
 	if len(adopted) != 2 {
 		t.Errorf("adopted %v", adopted)
 	}
+	mt := filepath.Join(root, "max", "tools")
+	if !isFile(filepath.Join(smax, "Rename.ms")) {
+		t.Error("your script moved")
+	}
 	for _, rel := range []string{"DrivingLab/STM_DrivingLab.ms", "DrivingLab/drivinglab_ui.py", "DrivingLab/addon.json",
-		"Max2ALL/Max2ALL.ms", "Max2ALL/addon.json", "Rename.ms"} {
-		if !isFile(filepath.Join(smax, filepath.FromSlash(rel))) {
+		"Max2ALL/Max2ALL.ms", "Max2ALL/addon.json"} {
+		if !isFile(filepath.Join(mt, filepath.FromSlash(rel))) {
 			t.Errorf("missing %s", rel)
 		}
 	}
@@ -57,6 +61,15 @@ func TestFindAndAdoptPlugins(t *testing.T) {
 	if len(list) != 2 {
 		t.Errorf("toolbar's plugins: %+v", list)
 	}
+	// a DrivingLab folder in scripts\max without addon.json: adopted into max\tools, its empty folder removed
+	root4 := filepath.Join(tmp, "r4")
+	old := filepath.Join(root4, "scripts", "max", "DrivingLab")
+	os.MkdirAll(old, 0o755)
+	os.WriteFile(filepath.Join(old, "DrivingLab.ms"), []byte("global CR_version = \"2.7.2\"\n"), 0o644)
+	adoptLoosePlugins(root4, env)
+	if isDir(old) || !isFile(filepath.Join(root4, "max", "tools", "DrivingLab", "addon.json")) || !isDir(filepath.Join(root4, "scripts", "max")) {
+		t.Error("scripts\\max\\DrivingLab without addon.json → max\\tools\\DrivingLab")
+	}
 	// DrivingLab 2.7.2+: DrivingLab.ms (no STM_)
 	root3 := filepath.Join(tmp, "r3")
 	os.MkdirAll(filepath.Join(root3, "scripts", "max"), 0o755)
@@ -65,9 +78,9 @@ func TestFindAndAdoptPlugins(t *testing.T) {
 		t.Errorf("DrivingLab.ms: %+v", f)
 	}
 	// a DrivingLab folder without addon.json: only the addon.json is added, the files stay put
-	os.RemoveAll(filepath.Join(smax, "DrivingLab", addonManifest))
+	os.RemoveAll(filepath.Join(mt, "DrivingLab", addonManifest))
 	if f := findPlugin(root, env, dl); f == nil || adoptPlugin(root, dl, f) != nil ||
-		!isFile(filepath.Join(smax, "DrivingLab", "STM_DrivingLab.ms")) || isFile(filepath.Join(smax, "DrivingLab", "STM_DrivingLab (2).ms")) {
+		!isFile(filepath.Join(mt, "DrivingLab", "STM_DrivingLab.ms")) || isFile(filepath.Join(mt, "DrivingLab", "STM_DrivingLab (2).ms")) {
 		t.Errorf("folder without addon.json: %+v", f)
 	}
 	// Max2ALL installed on this PC by its own installer

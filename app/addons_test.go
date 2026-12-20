@@ -52,7 +52,12 @@ func TestMaxScriptsMigration(t *testing.T) {
 			t.Errorf("new toolbar file missing: %s", rel)
 		}
 	}
-	for _, rel := range []string{"Rename (2).ms", "DrivingLab/STM_DrivingLab.ms", "DrivingLab/drivinglab_ui.py", "DrivingLab/addon.json", "MyStuff/a.ms"} {
+	for _, rel := range []string{"DrivingLab/STM_DrivingLab.ms", "DrivingLab/drivinglab_ui.py", "DrivingLab/addon.json"} {
+		if !exists(filepath.Join(maxTools, filepath.FromSlash(rel))) {
+			t.Errorf("DrivingLab not a plugin in max\\tools: %s (moved %v)", rel, rep.Moved)
+		}
+	}
+	for _, rel := range []string{"Rename (2).ms", "MyStuff/a.ms"} {
 		if !exists(filepath.Join(root, "scripts", "max", filepath.FromSlash(rel))) {
 			t.Errorf("not moved to scripts\\max: %s (moved %v)", rel, rep.Moved)
 		}
@@ -60,7 +65,7 @@ func TestMaxScriptsMigration(t *testing.T) {
 	if b, _ := os.ReadFile(filepath.Join(root, "scripts", "max", "Rename.ms")); string(b) != "-- other\n" {
 		t.Error("a script already in scripts\\ was overwritten")
 	}
-	for _, n := range []string{"Rename.ms", "STM_DrivingLab.ms", "MyStuff"} {
+	for _, n := range []string{"Rename.ms", "STM_DrivingLab.ms", "drivinglab_ui.py", "MyStuff"} {
 		if exists(filepath.Join(maxTools, n)) {
 			t.Errorf("%s still in max\\tools", n)
 		}
@@ -90,7 +95,10 @@ func TestScriptsLayoutMigration(t *testing.T) {
 	os.WriteFile(filepath.Join(root, "scripts", "Rename.ms"), []byte("-- mine"), 0o644)
 	os.MkdirAll(filepath.Join(root, "scripts", "MyStuff"), 0o755)
 	moved := migrateScriptsLayout(root)
-	for _, rel := range []string{"Max2ALL/addon.json", "Rename.ms", "MyStuff"} {
+	if !exists(filepath.Join(root, "max", "tools", "Max2ALL", "addon.json")) || exists(filepath.Join(root, "scripts", "max", "Max2ALL")) {
+		t.Errorf("plugin of scripts\\max not moved to max\\tools (moved %v)", moved)
+	}
+	for _, rel := range []string{"Rename.ms", "MyStuff"} {
 		if !exists(filepath.Join(root, "scripts", "max", filepath.FromSlash(rel))) {
 			t.Errorf("not in scripts\\max: %s (moved %v)", rel, moved)
 		}
@@ -138,18 +146,18 @@ func TestAddonZip(t *testing.T) {
 	if _, rep, err := installAddonZip(root, z1, nil); err != nil || len(rep.Written) != 3 {
 		t.Fatalf("install: %v %+v", err, rep)
 	}
-	if !exists(filepath.Join(root, "scripts", "max", "Max2ALL", "Max2ALL.ms")) || !exists(filepath.Join(root, "scripts", "max", "Max2ALL", "addon.json")) {
-		t.Fatal("add-on files not in scripts\\max\\Max2ALL")
+	if !exists(filepath.Join(root, "max", "tools", "Max2ALL", "Max2ALL.ms")) || !exists(filepath.Join(root, "max", "tools", "Max2ALL", "addon.json")) {
+		t.Fatal("add-on files not in max\\tools\\Max2ALL")
 	}
 	// update: a file that left the add-on is removed, the user's own file next to it stays
-	os.WriteFile(filepath.Join(root, "scripts", "max", "Max2ALL", "my_notes.txt"), []byte("mine"), 0o644)
+	os.WriteFile(filepath.Join(root, "max", "tools", "Max2ALL", "my_notes.txt"), []byte("mine"), 0o644)
 	z2 := mkzip(t, tmp, "Max2ALL-1.3.0.zip", "", map[string]string{
 		"addon.json": `{"name": "Max2ALL", "version": "1.3.0", "entry": "Max2ALL.ms"}`, "Max2ALL.ms": "-- 2\n"})
 	_, rep, err := installAddonZip(root, z2, nil)
 	if err != nil || rep.Previous != "1.2.0" || rep.Version != "1.3.0" {
 		t.Fatalf("update: %v %+v", err, rep)
 	}
-	if exists(filepath.Join(root, "scripts", "max", "Max2ALL", "README.md")) || !exists(filepath.Join(root, "scripts", "max", "Max2ALL", "my_notes.txt")) {
+	if exists(filepath.Join(root, "max", "tools", "Max2ALL", "README.md")) || !exists(filepath.Join(root, "max", "tools", "Max2ALL", "my_notes.txt")) {
 		t.Error("update: old file left or user file removed")
 	}
 	list := installedAddons(root)
@@ -159,7 +167,7 @@ func TestAddonZip(t *testing.T) {
 	// a name with spaces becomes the folder without them; not an add-on → clear error
 	z3 := mkzip(t, tmp, "outliner.zip", "", map[string]string{"addon.json": `{"name": "Studio Outliner", "version": "0.9"}`, "a.gup": "x"})
 	if info, _, err := installAddonZip(root, z3, nil); err != nil || info.Slug != "StudioOutliner" ||
-		!exists(filepath.Join(root, "scripts", "max", "StudioOutliner", "a.gup")) {
+		!exists(filepath.Join(root, "max", "tools", "StudioOutliner", "a.gup")) {
 		t.Errorf("spaces: %+v %v", info, err)
 	}
 	z4 := mkzip(t, tmp, "photos.zip", "", map[string]string{"a.jpg": "x"})
@@ -191,7 +199,7 @@ func TestMaxPackageAddon(t *testing.T) {
 	if err != nil || !isFile(filepath.Join(pk, "Contents", "2027", "Outl.gup")) || !isFile(filepath.Join(pk, "PackageContents.xml")) {
 		t.Fatalf("sync: %v %v", done, err)
 	}
-	if n, _ := mirrorDir(filepath.Join(root, "scripts", "max", "StudioOutliner"), pk); n != 0 {
+	if n, _ := mirrorDir(filepath.Join(root, "max", "tools", "StudioOutliner"), pk); n != 0 {
 		t.Errorf("second sync should change nothing, changed %d", n)
 	}
 	// update on the drive: a version dropped, a file changed
@@ -220,7 +228,7 @@ func TestMaxPackageAddon(t *testing.T) {
 	os.RemoveAll(pk)
 	syncMaxPackages(root, env)
 	// gone from the drive → removed from the PC; uninstall removes ours, never the others
-	os.RemoveAll(filepath.Join(root, "scripts", "max", "StudioOutliner"))
+	os.RemoveAll(filepath.Join(root, "max", "tools", "StudioOutliner"))
 	syncMaxPackages(root, env)
 	if isDir(pk) || !isDir(hand) {
 		t.Error("removal: ours removed, others kept")

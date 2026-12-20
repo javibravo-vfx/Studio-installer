@@ -25,8 +25,9 @@ import (
 )
 
 const (
-	addonsFolder  = "addons"  // 3.0: plugins were here — moved to scripts\max
-	scriptsFolder = "scripts" // scripts\<dcc>: plugins (a folder with addon.json) + the user's own scripts
+	addonsFolder  = "addons"    // 3.0: plugins were here — moved to scripts\max
+	scriptsFolder = "scripts"   // scripts\<dcc>: the user's own scripts (SCRIPTS ▾)
+	maxTools      = "max/tools" // 3.2+: every tool of the 3ds Max toolbar — its own and the plugins (TOOLS ▾), each plugin with an addon.json
 	addonManifest = "addon.json"
 )
 
@@ -49,7 +50,7 @@ func afterDriveInstall(root string, a *App, files map[string]string, rep *Report
 			if rep != nil {
 				rep.Moved = append(rep.Moved, moved...)
 			}
-			logLine(root, fmt.Sprintf("max: %d plugin(s) / script(s) moved to scripts\\max (%s)", len(moved), strings.Join(moved, ", ")))
+			logLine(root, fmt.Sprintf("max: %d plugin(s) / script(s) moved — plugins to max\\tools, scripts to scripts\\max (%s)", len(moved), strings.Join(moved, ", ")))
 		}
 		moved, err := migrateMaxScripts(root, a, files)
 		if rep != nil {
@@ -61,6 +62,20 @@ func afterDriveInstall(root string, a *App, files map[string]string, rep *Report
 			logLine(root, fmt.Sprintf("max: %d of your scripts moved from max\\tools to scripts\\max (%s)", len(moved),
 				strings.Join(moved, ", ")))
 		}
+	}
+}
+
+// settleMaxPlugins: when the window opens on a drive with the 3ds Max toolbar, the plugins go to max\tools (and loose
+// ones become plugins) without waiting for the toolbar's next update.
+func settleMaxPlugins(root string) {
+	if root == "" || !isDir(filepath.Join(root, "max")) {
+		return
+	}
+	if moved := migrateScriptsLayout(root); len(moved) > 0 {
+		logLine(root, "max: moved — plugins to max\\tools, scripts to scripts\\max: "+strings.Join(moved, ", "))
+	}
+	if adopted := adoptLoosePlugins(root, defaultEnv()); len(adopted) > 0 {
+		logLine(root, "max: recognized as plugins: "+strings.Join(adopted, ", "))
 	}
 }
 
@@ -94,7 +109,8 @@ func migrateMaxScripts(root string, a *App, files map[string]string) ([]string, 
 	var moved []string
 	for _, e := range entries {
 		name := e.Name()
-		if own[strings.ToLower(name)] || strings.HasPrefix(name, "__") || name == stampName {
+		if own[strings.ToLower(name)] || strings.HasPrefix(name, "__") || name == stampName ||
+			isFile(filepath.Join(tools, name, addonManifest)) { // a plugin: its place (3.2+)
 			continue
 		}
 		target := uniquePath(filepath.Join(dst, name))
@@ -110,10 +126,12 @@ func migrateMaxScripts(root string, a *App, files map[string]string) ([]string, 
 // dccScriptDirs: the folders of scripts\ that belong to a program (the rest is from 3.0, when scripts\ was 3ds Max's)
 var dccScriptDirs = map[string]bool{"max": true, "blender": true, "houdini": true, "maya": true, "nuke": true}
 
-// migrateScriptsLayout (3.1): 3ds Max's plugins and scripts go to scripts\max — the plugins of addons\ and the loose
-// files / folders of scripts\ (3.0). A name already there keeps both ("name (2)"). Returns what moved.
+// migrateScriptsLayout: 3ds Max's plugins go to max\tools (3.2) — from addons\ (3.0) and scripts\max (3.1); the
+// loose files / folders of scripts\ (3.0) and of addons\ without addon.json go to scripts\max. A name already there
+// keeps both ("name (2)"). Returns what moved.
 func migrateScriptsLayout(root string) []string {
 	dst := filepath.Join(root, scriptsFolder, "max")
+	tools := filepath.Join(root, filepath.FromSlash(maxTools))
 	if os.MkdirAll(dst, 0o755) != nil {
 		return nil
 	}
@@ -128,7 +146,16 @@ func migrateScriptsLayout(root string) []string {
 			if skip(name) || strings.HasPrefix(name, ".") {
 				continue
 			}
-			target := filepath.Join(dst, name)
+			to := dst
+			if isFile(filepath.Join(from, name, addonManifest)) {
+				if os.MkdirAll(tools, 0o755) != nil {
+					continue
+				}
+				to = tools
+			} else if from == dst {
+				continue // scripts\max: only its plugins move
+			}
+			target := filepath.Join(to, name)
 			if _, err := os.Stat(target); err == nil {
 				target = uniquePath(target)
 			}
@@ -138,6 +165,7 @@ func migrateScriptsLayout(root string) []string {
 		}
 	}
 	move(filepath.Join(root, addonsFolder), func(string) bool { return false })
+	move(dst, func(string) bool { return false })
 	move(filepath.Join(root, scriptsFolder), func(n string) bool { return dccScriptDirs[strings.ToLower(n)] })
 	if entries, err := os.ReadDir(filepath.Join(root, addonsFolder)); err == nil && len(entries) == 0 {
 		os.Remove(filepath.Join(root, addonsFolder))
@@ -233,7 +261,7 @@ func addonApp(info *AddonInfo) *App {
 		c.ZipPrefix = info.Prefix
 		return &c
 	}
-	return &App{Key: key, Label: info.Name, Folder: scriptsFolder + "/max/" + info.Slug,
+	return &App{Key: key, Label: info.Name, Folder: maxTools + "/" + info.Slug,
 		Kind: "addon", ZipPrefix: info.Prefix, Plugin: "max"}
 }
 
@@ -243,18 +271,18 @@ func installAddonZip(root, p string, progress progressFn) (*AddonInfo, *Report, 
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := os.MkdirAll(filepath.Join(root, scriptsFolder, "max"), 0o755); err != nil {
-		return info, nil, permErr(err, filepath.Join(root, scriptsFolder, "max"))
+	if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(maxTools)), 0o755); err != nil {
+		return info, nil, permErr(err, filepath.Join(root, filepath.FromSlash(maxTools)))
 	}
 	rep, err := installZip(root, addonApp(info), p, info.Version, progress)
 	return info, rep, err
 }
 
-// installedAddons: the plugins on the drive (scripts\max, and addons\ until it's migrated), by folder → name, version.
+// installedAddons: the plugins on the drive (max\tools; scripts\max and addons\ until they're migrated), by folder → name, version.
 func installedAddons(root string) []AddonInfo {
 	var out []AddonInfo
 	seen := map[string]bool{}
-	for _, base := range []string{filepath.Join(root, scriptsFolder, "max"), filepath.Join(root, addonsFolder)} {
+	for _, base := range []string{filepath.Join(root, filepath.FromSlash(maxTools)), filepath.Join(root, scriptsFolder, "max"), filepath.Join(root, addonsFolder)} {
 		out = append(out, addonsIn(base, seen)...)
 	}
 	return out

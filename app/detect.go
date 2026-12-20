@@ -1,7 +1,7 @@
 package main
 
 // Plugins installed before Studio Installer knew them: recognized, with their version, and turned into a plugin of
-// the drive (scripts\max\<name>\ + addon.json) — so the toolbar's SCRIPTS ▾ lists them as Plugins, not as loose scripts.
+// the drive (max\tools\<name>\ + addon.json) — so the toolbar's TOOLS ▾ lists them, not SCRIPTS ▾ as loose scripts.
 //
 //	DrivingLab       DrivingLab.ms (STM_DrivingLab.ms until 2.7.1) (+ drivinglab_ui.py) loose in scripts\max, max\tools or scripts\ — CR_version
 //	Max2ALL          Max2ALL.ms (portable) / Max2ALL_Install.ms loose — "-- Max2ALL x.y.z"; or installed on this PC
@@ -66,7 +66,16 @@ func looseDirs(root string) []string {
 			}
 		}
 	}
-	return append(dirs, filepath.Join(root, "max", "tools"), filepath.Join(root, scriptsFolder))
+	mt := filepath.Join(root, filepath.FromSlash(maxTools))
+	dirs = append(dirs, mt)
+	if ents, err := os.ReadDir(mt); err == nil { // a plugin folder put in max\tools by hand, without addon.json
+		for _, e := range ents {
+			if e.IsDir() && !isFile(filepath.Join(mt, e.Name(), addonManifest)) {
+				dirs = append(dirs, filepath.Join(mt, e.Name()))
+			}
+		}
+	}
+	return append(dirs, filepath.Join(root, scriptsFolder))
 }
 
 // findPlugin: a plugin of the 3ds Max section found where Studio Installer didn't put it (nil: not found).
@@ -123,7 +132,7 @@ func findPlugin(root string, env Env, a *App) *Found {
 }
 
 // adoptPlugin: the loose files of a plugin go to scripts\max\<name>\ with an addon.json (what the toolbar's
-// SCRIPTS ▾ lists as a plugin). Nothing is deleted; a name already in the folder keeps both.
+// TOOLS ▾ lists). Nothing is deleted; a name already in the folder keeps both.
 func adoptPlugin(root string, a *App, f *Found) error {
 	if f == nil || len(f.Files) == 0 {
 		return nil
@@ -143,6 +152,9 @@ func adoptPlugin(root string, a *App, f *Found) error {
 		if err := os.Rename(p, t); err != nil {
 			return err
 		}
+		if d := filepath.Dir(p); !isBaseDir(root, d) {
+			os.Remove(d) // its own folder, now empty (os.Remove leaves a folder that still has files)
+		}
 	}
 	m := map[string]any{"name": a.Label, "version": f.Version, "entry": f.Entry}
 	for _, k := range looseKnown[a.Key] {
@@ -152,6 +164,17 @@ func adoptPlugin(root string, a *App, f *Found) error {
 	}
 	b, _ := json.MarshalIndent(m, "", " ")
 	return os.WriteFile(filepath.Join(dst, addonManifest), append(b, '\n'), 0o644)
+}
+
+// isBaseDir: scripts\max, max\tools or scripts\ — folders that are never removed when they end up empty.
+func isBaseDir(root, d string) bool {
+	for _, b := range []string{filepath.Join(root, scriptsFolder, "max"), filepath.Join(root, filepath.FromSlash(maxTools)),
+		filepath.Join(root, scriptsFolder)} {
+		if strings.EqualFold(filepath.Clean(b), filepath.Clean(d)) {
+			return true
+		}
+	}
+	return false
 }
 
 // adoptLoosePlugins: every known plugin lying loose on the drive becomes a plugin (with the 3ds Max toolbar's update).

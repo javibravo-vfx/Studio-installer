@@ -12,7 +12,7 @@ package main
 //	                it keeps its data next to its exe, which can't be shared between users
 //	Exe:            its exe (version read from it, Start menu shortcut, "open")
 //	Plugin:         a plugin / script package of a program ("max"): <root>\scripts\<dcc>\<name>, with an addon.json;
-//	                shown in that program's section (3ds Max) and listed by its toolbar's SCRIPTS ▾
+//	                shown in that program's section (3ds Max), installed in max\tools and listed by its toolbar's TOOLS ▾
 //	Paid:           sold apart (Gumroad…): installed from its ZIP, never looked up on GitHub
 type App struct {
 	Key, Label, Repo, Folder string
@@ -41,11 +41,11 @@ var Apps = []App{
 	{Key: "blender", Label: "Blender", Repo: "javibravo-vfx/StudioToolbar-blender", Folder: "blender/studio_toolbar", Kind: "release",
 		Asset: "StudioToolbar-blender-{v}.zip", ZipPrefix: "", VersionFile: "__init__.py", DCC: "blender"},
 	// 3ds Max · plugins (Key "addon-<folder>": the same key an add-on ZIP installs as)
-	{Key: "addon-max2all", Label: "Max2ALL", Repo: "javibravo-vfx/Max2ALL", Folder: "scripts/max/Max2ALL", Kind: "zip",
+	{Key: "addon-max2all", Label: "Max2ALL", Repo: "javibravo-vfx/Max2ALL", Folder: "max/tools/Max2ALL", Kind: "zip",
 		Plugin: "max", Paid: true, About: "Copy / paste cameras, lights and objects to After Effects, Nuke, Fusion, Blender, Houdini"},
-	{Key: "addon-drivinglab", Label: "DrivingLab", Repo: "javibravo-vfx/StudioDriving-lab", Folder: "scripts/max/DrivingLab", Kind: "zip",
+	{Key: "addon-drivinglab", Label: "DrivingLab", Repo: "javibravo-vfx/StudioDriving-lab", Folder: "max/tools/DrivingLab", Kind: "zip",
 		Plugin: "max", Paid: true, About: "Car rig: wheels, body shake and road surfaces"},
-	{Key: "addon-studiooutliner", Label: "Studio Outliner", Repo: "javibravo-vfx/StudioOutliner-max", Folder: "scripts/max/StudioOutliner", Kind: "zip",
+	{Key: "addon-studiooutliner", Label: "Studio Outliner", Repo: "javibravo-vfx/StudioOutliner-max", Folder: "max/tools/StudioOutliner", Kind: "zip",
 		Plugin: "max", Paid: true, About: "Maya-style outliner for 3ds Max 2025–2027 (a plugin: copied to this PC's ApplicationPlugins)"},
 	{Key: "vfxexplorer", Label: "VFX Explorer", Repo: "javibravo-vfx/VFX-Explorer", Folder: "VFXExplorer", Kind: "release",
 		Asset: "VFXExplorer_{v}_Windows_x64_Portable.zip", ZipPrefix: "VFXExplorer", PC: true, Exe: "VFXExplorer.exe"},
