@@ -164,6 +164,7 @@ type Remote struct {
 	DownloadURL         string
 	Size                int64
 	SHA256              string
+	PrivateApp          string // commercial distribution service, not a GitHub URL
 }
 
 func latestRelease(repo string) (Remote, map[string]Remote, error) {

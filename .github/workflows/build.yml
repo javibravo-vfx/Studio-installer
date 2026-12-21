@@ -27,6 +27,8 @@ jobs:
           go-version-file: go.mod
       - name: Tests
         run: go vet ./app && go test -v ./app
+      - name: Private distribution tests
+        run: node --test distribution/worker/worker.test.mjs
       - name: Version
         id: v
         run: echo "version=$(cat app/VERSION | tr -d '[:space:]')" >> "$GITHUB_OUTPUT"

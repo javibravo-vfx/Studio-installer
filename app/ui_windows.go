@@ -5,6 +5,7 @@ package main
 // back to the window thread through post() (WM_APP).
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -119,6 +120,7 @@ func refreshLocal() {
 	}
 	for _, r := range ui.rows {
 		r.inst = installedOn(rootOf(r.app), r.app)
+		if r.app.Paid && r.inst == nil { r.remote, r.checked = nil, false } else if r.app.Paid && !newer(r) { r.checked = false }
 		r.found = nil
 		if r.app.Plugin != "" && r.inst == nil {
 			r.found = findPlugin(ui.root, ui.env, r.app)
@@ -232,10 +234,9 @@ func pcSummary(r *row) (string, uintptr) {
 
 func ghText(r *row) (string, uintptr) {
 	if r.app.Paid {
-		if r.inst == nil {
-			return "Install from ZIP…", cAccent
-		}
-		return "from its ZIP", cDim
+		if r.inst == nil { return "Install from ZIP…", cAccent }
+		if !updateAccess.valid() { return "Set update access…", cDim }
+		if r.rerr != "" { return "can't check", cWarn }
 	}
 	switch {
 	case r.rerr != "":
@@ -262,13 +263,13 @@ type ghResult struct {
 }
 
 func checkGitHub() {
-	background("Checking GitHub…", func(progress progressFn) (any, error) {
+	background("Checking for updates…", func(progress progressFn) (any, error) {
 		res := ghResult{remotes: map[string]Remote{}, errs: map[string]string{}}
 		var mu sync.Mutex
 		var wg sync.WaitGroup
 		for i := range Apps {
-			if Apps[i].Paid {
-				continue // sold apart: installed from its ZIP
+			if Apps[i].Paid && (!updateAccess.valid() || installedOn(ui.root, &Apps[i]) == nil) {
+				continue // never offer the initial installation as a remote download
 			}
 			wg.Add(1)
 			go func(a *App) {
@@ -318,7 +319,7 @@ func checkGitHub() {
 		case len(res.remotes) == 0:
 			setStatus("Can't reach GitHub from this PC — select an app and use Install from a file… with its release ZIP", cErr)
 		case n > 0:
-			setStatus(fmt.Sprintf("%d update%s on GitHub — ticked, click Update%s", n, plural(n), via), cNew)
+			setStatus(fmt.Sprintf("%d update%s available — ticked, click Update%s", n, plural(n), via), cNew)
 		case len(res.errs) > 0:
 			setStatus(fmt.Sprintf("Checked · %d app%s unreachable%s", len(res.errs), plural(len(res.errs)), via), cWarn)
 		default:
@@ -394,7 +395,7 @@ func installRemote(a *App, r Remote, drive, apps string, progress progressFn) (*
 func updateDrive() {
 	var list []*row
 	for _, r := range withShared(checkedRows(false)) {
-		if r.remote != nil {
+		if r.remote != nil && (!r.app.Paid || newer(r)) {
 			list = append(list, r)
 		}
 	}
@@ -763,11 +764,16 @@ func doRollback() {
 		return
 	}
 	a := r.app
+	nativePackage := pluginKind(r) == maxPackageKind
 	background("Rolling back…", func(progress progressFn) (any, error) {
 		if a.PC && fileInUse(filepath.Join(appDir(root, a), a.Exe)) {
 			return nil, &appOpenError{a.Label}
 		}
-		return rollback(root, a)
+		v, err := rollback(root, a)
+		if err == nil && nativePackage && len(maxTargets(defaultEnv(), root)) > 0 {
+			_, err = syncMaxPackages(root, defaultEnv())
+		}
+		return v, err
 	}, func(v any) {
 		refreshLocal()
 		setStatus(fmt.Sprintf("%s rolled back to %s", a.Label, orDash(v.(string))), cOK)
@@ -922,9 +928,11 @@ func gearMenu() {
 		}
 		addons = "Plugins on the drive: " + strings.Join(names, ", ")
 	}
+	importAccess, forgetAccess := "Import private update access…", "Forget private update access"
+	if ui.busy { importAccess, forgetAccess = "-"+importAccess, "-"+forgetAccess }
 	choice := popupMenu(ui.hwnd, int(p.X), int(p.Y), []string{upd, auto, "", "Install log (drive)", "Install log (this PC's apps)",
 		"", "Studio Installer on GitHub", "-Studio Installer " + Version,
-		"", "Install a plugin from a ZIP…", "Open the 3ds Max tools folder", "Open the 3ds Max scripts folder", "-", "-" + addons})
+		"", "Install a plugin from a ZIP…", "Open the 3ds Max tools folder", "Open the 3ds Max scripts folder", "-", "-" + addons, "", importAccess, forgetAccess})
 	switch choice {
 	case 1:
 		if ui.self != nil {
@@ -948,6 +956,17 @@ func gearMenu() {
 		openURL("https://github.com/" + Repo)
 	case 10:
 		installAddonFromFile()
+	case 16:
+		importUpdateAccess()
+	case 17:
+		if !ui.busy && ask(ui.hwnd, "Private updates", "Forget this PC's access key? Existing tools will keep working.") {
+			if err := os.Remove(accessPath()); err != nil && !os.IsNotExist(err) {
+				setStatus("Could not remove private update access", cErr)
+				break
+			}
+			loadPrivateAccess()
+			checkGitHub()
+		}
 	case 11, 12:
 		dir := filepath.Join(ui.root, scriptsFolder, "max")
 		if choice == 11 {
@@ -960,6 +979,30 @@ func gearMenu() {
 		openURL(dir)
 	}
 	redraw()
+}
+
+// Import once from a small JSON access file supplied by the studio. Windows DPAPI
+// stores the key under this Windows user, outside the shared drive.
+func importUpdateAccess() {
+	if ui.busy { return }
+	home, _ := os.UserHomeDir()
+	paths := openFile(ui.hwnd, "Import private update access", "Access JSON (*.json)\x00*.json\x00", filepath.Join(home, "Downloads"), false)
+	if len(paths) == 0 { return }
+	b, err := os.ReadFile(paths[0])
+	var c privateAccess
+	if err != nil || len(b) > 16384 || json.Unmarshal(b, &c) != nil || !c.valid() {
+		setStatus("Invalid private update access file", cWarn)
+		return
+	}
+	background("Validating private update access…", func(_ progressFn) (any, error) {
+		return c, checkPrivateAccess(c)
+	}, func(v any) {
+		if err := savePrivateAccess(v.(privateAccess)); err != nil {
+			setStatus(err.Error(), cErr)
+			return
+		}
+		checkGitHub()
+	})
 }
 
 // installAddonFromFile: an add-on from the ZIP its seller / the studio gave (addon.json inside).
@@ -990,7 +1033,10 @@ func installAddonFromFile() {
 			}
 		}
 		return []updRes{{addonApp(info), rep, err}}, nil
-	}, updateDone)
+	}, func(v any) {
+		updateDone(v)
+		if updateAccess.valid() && !ui.busy { checkGitHub() }
+	})
 }
 
 // removePlugin: a plugin off the drive (and, for a 3ds Max plugin package, off this PC's ApplicationPlugins).
@@ -1273,7 +1319,7 @@ func paint(dc uintptr, w, h int) {
 			ry += S(10)
 			group("3ds Max", filepath.Join(ui.root, filepath.FromSlash(maxTools)), "plugdir",
 				"Plugins for 3ds Max, in max\\tools (TOOLS ▾ of the toolbar, by kind of work) — click to open the folder. Your own scripts: scripts\\max (SCRIPTS ▾)",
-				cMuted, []string{"ON THE DRIVE", "GET IT", "THIS PC"})
+				cMuted, []string{"ON THE DRIVE", "UPDATE", "THIS PC"})
 		} else if r.app.PC && !ui.rows[i-1].app.PC {
 			ry += S(10)
 			group("Apps", ui.appsRoot, "approot",
@@ -1289,7 +1335,7 @@ func paint(dc uintptr, w, h int) {
 		}
 		addHit(rr, fmt.Sprintf("row:%d", i), "", true)
 		cb := R(cols[0], ry+(rowH-S(15))/2, S(15), S(15))
-		if !r.app.Paid {
+		if !r.app.Paid || (r.inst != nil && r.remote != nil && newer(r)) {
 			addHit(R(0, ry, cols[1]-S(4), rowH), fmt.Sprintf("chk:%d", i), "Tick for Update / Install on this PC", !ui.busy)
 			checkbox(dc, cb, r.checked)
 		}
@@ -1331,7 +1377,7 @@ func paint(dc uintptr, w, h int) {
 		a, l, tip string
 		en, prim  bool
 	}{
-		{"update", label, "Downloads the ticked ones from GitHub: toolbars go to the studio drive (every PC gets them the next time the program starts), apps to this PC", idle && nCheck > 0 && anyRemote, true},
+		{"update", label, "Downloads the ticked updates: toolbars and plugins to the studio drive, apps to this PC", idle && nCheck > 0 && anyRemote, true},
 		{"local", "Install on this PC", "Toolbars: hooks them into every version of their program on this PC. Apps: installs them here with a Start menu shortcut", idle && nTB > 0, false},
 		{"unlocal", "Uninstall from this PC…", "Takes the ticked ones out of this PC (the drive is not touched; the apps' data stays)", idle && nTB > 0, false},
 		{"rollback", "Rollback…", "Puts back the version before the last update (selected one)", idle && cur != nil && backupInfo(rootOf(cur.app), cur.app) != nil, false},
@@ -1408,7 +1454,7 @@ func paintPluginDetails(dc uintptr, r *row, box rect) {
 		}
 	}
 	if r.app.Paid {
-		lines = append(lines, "Sold apart: pick the ZIP you got (Gumroad…). The same ZIP also has its own installer for a PC without Studio Installer")
+		lines = append(lines, "First install from ZIP. After configuring private update access in Settings, newer versions appear in the Update column.")
 	}
 	for _, l := range lines {
 		y += textWrap(dc, R(x, y, w, S(400)), l, cMuted, fontUI, true) + S(3)

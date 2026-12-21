@@ -156,6 +156,9 @@ func installedOn(root string, a *App) *Installed {
 
 // available: what GitHub has for the app.
 func available(a *App) (Remote, error) {
+	if a.Paid {
+		return availablePrivate(a)
+	}
 	if a.Kind == "branch" {
 		return latestCommit(a.Repo)
 	}
@@ -542,6 +545,30 @@ func update(root string, a *App, r Remote, progress progressFn) (*Report, error)
 	var dl func(d, t int64)
 	if progress != nil {
 		dl = func(d, t int64) { progress(int(d>>10), int(t>>10), "Downloading "+a.Label) }
+	}
+	if a.Paid {
+		in := installedOn(root, a)
+		if in == nil {
+			return nil, fmt.Errorf("%s: first install from ZIP", a.Label)
+		}
+		if r.PrivateApp != a.Key || !isNewer(r.Version, in.Version) {
+			return nil, fmt.Errorf("%s: no newer authorized release", a.Label)
+		}
+		p, err := downloadPrivate(r, dl)
+		if err != nil { return nil, err }
+		defer os.Remove(p)
+		info, err := identifyAddonZip(p)
+		if err != nil { return nil, err }
+		if addonApp(info).Key != a.Key || info.Version != r.Version {
+			return nil, fmt.Errorf("%s: downloaded ZIP does not match the catalog", a.Label)
+		}
+		_, rep, err := installAddonZip(root, p, progress)
+		if err == nil && info.Kind == maxPackageKind && len(maxTargets(defaultEnv(), root)) > 0 {
+			if _, e := syncMaxPackages(root, defaultEnv()); e != nil {
+				return rep, fmt.Errorf("drive updated; local plugin sync failed: %v", e)
+			}
+		}
+		return rep, err
 	}
 	p, err := download(r, dl)
 	if err != nil {

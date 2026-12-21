@@ -1,0 +1,8 @@
+name = "studio-updates"
+main = "index.mjs"
+compatibility_date = "2025-01-01"
+workers_dev = true
+
+[vars]
+DISTRIBUTION_REPO = "javibravo-vfx/Studio-Updates"
+# Configure OWNER_KEY_SHA256 and GITHUB_READ_TOKEN with wrangler secret put.
