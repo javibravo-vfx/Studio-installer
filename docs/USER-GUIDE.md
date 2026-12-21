@@ -100,6 +100,6 @@ The apps it knows are in `app/apps.go` (repo, folder, zip layout, drive or PC). 
 the exe, runs it on Windows (a ZIP install, updates from GitHub, `--status`) and commits a screenshot of the
 real window to `docs/screenshot.png`; a push to `main` with a new `app/VERSION` publishes the release.
 
-### Private add-on updates (beta)
+### Private add-on updates
 
-After the initial ZIP install, import the access file provided by the studio using Settings › Import private update access. Installed commercial add-ons now use the same Update button when a newer version is available. No GitHub login is required, and existing tools work offline. Manual ZIP installation and rollback are still available. See [private distribution setup](../distribution/README.md).
+After the initial ZIP install, authorized studio owners can import their private access file using Settings › Import private update access. Installed commercial add-ons now use the same Update button when a newer version is available. No GitHub login is required, and existing tools work offline. Manual ZIP installation and rollback are still available. See [private distribution setup](../distribution/README.md).

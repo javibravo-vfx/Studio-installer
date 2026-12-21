@@ -1,10 +1,12 @@
 # Changelog — Studio Installer
 
-## 0.6.1-beta.1 — Private add-on updates
+## 0.6.1
+
+**Private add-on updates**
 - Installed commercial add-ons can use the normal Update button with an authorized private distribution service.
 - Initial installation still uses ZIP; public updates, backups and rollback are unchanged.
 - Import one private access file in Settings; Windows encrypts local access with DPAPI.
-- Includes a private release mirror and authorization Worker template in distribution/. Deployment required.
+- Includes a private release mirror and authorization Worker template in distribution/. Access is opt-in; Gumroad license validation is not enabled yet.
 
 ## 0.6.0 — 3ds Max plugins in max\tools
 - Plugins install in `max\tools\<name>` (with the toolbar's tools — TOOLS ▾), not `scripts\max`, which is only the

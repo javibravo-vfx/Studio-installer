@@ -1,10 +1,10 @@
-# Private commercial updates — beta setup
+# Private commercial updates — owner access setup
 
 The existing public updater remains unchanged. Paid add-ons stay ZIP-first; the
 same **Update** button now installs newer authenticated releases for an add-on
 already present in `max/tools`. No GitHub login or PAT is needed on the PC.
 
-The beta uses one access key for the owner; it is not bundled with the exe.
+The current release uses one access key for the owner; it is not bundled with the exe.
 Gumroad license validation can replace/extend the authorization function later.
 The tools themselves still run offline and never read a license.
 
@@ -55,7 +55,7 @@ Create a small text file named `studio-update-access.json` on the authorized PC
 {"url":"https://YOUR-WORKER.YOUR-SUBDOMAIN.workers.dev","key":"YOUR_RANDOM_KEY"}
 ```
 
-In the beta choose **Settings > Import private update access…** and select
+In Studio Installer choose **Settings > Import private update access…** and select
 that file. After validation, access is encrypted using Windows DPAPI in the
 current Windows user's `.studio-toolbar/update-access.dat`. Delete the
 plaintext import file afterwards. Using the protected import does not require
@@ -70,7 +70,7 @@ and version, and uses the existing ZIP install/backup/rollback. Native
 packages such as Studio Outliner are mirrored to the current PC when Max is
 detected, just like the existing ZIP installer; close 3ds Max before updating.
 
-This beta does **not** deploy a Worker, create credentials or enable Gumroad
+This release does **not** deploy a Worker, create credentials or enable Gumroad
 licenses by itself. Deployment depends on the owner's private repo and service
 account. Until configured, existing public updates and ZIP installs continue
 to work as before.
