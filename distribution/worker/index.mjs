@@ -58,7 +58,7 @@ async function registry(env) {
 // asset IDs, credentials, or arbitrary additional registry fields.
 function publicApp(a) {
   const out = {};
-  for (const field of ["key","label","folder","kind","asset","zipPrefix","versionFile","keepEdited","dcc","pc","exe","plugin","enabled","access","about"]) {
+  for (const field of ["key","label","folder","kind","asset","zipPrefix","versionFile","keepEdited","dcc","pc","exe","plugin","maxVersions","enabled","access","about"]) {
     if (Object.hasOwn(a,field)) out[field] = a[field];
   }
   if (a.access === "public") out.repo = a.repo;

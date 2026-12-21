@@ -34,6 +34,12 @@ type row struct {
 	remote  *Remote
 	rerr    string
 	checked bool
+	native bool
+	nativeInfo *AddonInfo
+	nativeYears []string
+	nativeActive []string
+	nativeExternal bool
+	nativeManual map[string]bool
 }
 
 var ui struct {
@@ -144,8 +150,37 @@ func refreshLocal() {
 	for _, t := range localTargets(ui.root, ui.env, nil, false) {
 		ui.targets[t.DCC] = append(ui.targets[t.DCC], t)
 	}
+	addons:=map[string]AddonInfo{}
+	for _, a:=range installedAddons(ui.root){addons["addon-"+strings.ToLower(a.Slug)]=a}
+	maxYears:=maxVersions(ui.env)
 	for _, r := range ui.rows {
 		r.inst = installedOn(rootOf(r.app), r.app)
+		r.native,r.nativeInfo,r.nativeYears,r.nativeActive,r.nativeExternal=false,nil,nil,nil,false
+		r.nativeManual=nil
+		if r.app.Plugin=="max"{
+			if a,ok:=addons[r.app.Key];ok && a.Kind==maxPackageKind{
+				r.native=true
+				r.nativeInfo=&a
+				if years,err:=nativeAvailableYears(a.Dir,maxYears);err==nil{r.nativeYears=years}
+			} else if len(r.app.MaxVersions)>0{
+				r.native=true
+				for _,year:=range maxYears{if containsNativeYear(r.app.MaxVersions,year){r.nativeYears=append(r.nativeYears,year)}}
+			}
+			if r.native{
+				slug:=filepath.Base(r.app.Folder)
+				r.nativeExternal=nativePackageExternal(ui.env,slug)
+				if r.app.Key=="addon-overscanmodifier"{
+					r.nativeManual=map[string]bool{}
+					for _,year:=range r.nativeYears{r.nativeManual[year]=legacyOverscanPath(ui.env,year)!=""}
+				}
+				if ui.env.AppData!=""{
+					dir:=filepath.Join(maxPackagesDir(ui.env),slug)
+					if isFile(filepath.Join(dir,pkgMark)){
+						r.nativeActive,_=nativeAvailableYears(dir,maxYears)
+					}
+				}
+			}
+		}
 		if r.app.Disabled || (r.app.Paid && r.inst == nil) { r.remote, r.checked = nil, false } else if r.app.Paid && !newer(r) { r.checked = false }
 		r.found = nil
 		if r.app.Plugin != "" && r.inst == nil {
@@ -199,11 +234,12 @@ func pcSummary(r *row) (string, uintptr) {
 		if r.inst == nil {
 			return "—", cDim
 		}
-		if pluginKind(r) == maxPackageKind {
-			if isDir(filepath.Join(maxPackagesDir(ui.env), filepath.Base(r.app.Folder))) {
-				return "✓  in ApplicationPlugins", cOK
-			}
-			return "3ds Max › Install on this PC", cWarn
+		if r.native {
+			if r.nativeExternal{return "installed by hand",cWarn}
+			if len(r.nativeActive)>0{return "✓  "+strings.Join(r.nativeActive," "),cOK}
+			if len(r.nativeYears)==0{return "no compatible Max",cDim}
+			for _,year:=range r.nativeYears{if !hookSkipped(r.app.Key,year){return "choose Max versions",cWarn}}
+			return "all versions unticked",cDim
 		}
 		return "read from the drive", cDim
 	}
@@ -582,6 +618,35 @@ func autoHook(apps []*App, before string) {
 			setStatus(msg, cOK)
 		}
 	})
+}
+
+func containsNativeYear(list []string,year string)bool{
+	for _,y:=range list{if y==year{return true}}
+	return false
+}
+
+// The same per-version checkbox behaviour as a toolbar, but scoped to a
+// single plugin and this Windows user. It never removes the shared package.
+func applyNativeSelection(){
+	r:=current()
+	if ui.busy || r==nil || !r.native || r.nativeInfo==nil || r.nativeExternal{return}
+	a,env:=*r.nativeInfo,ui.env
+	background("Applying "+a.Name+" to selected Max versions…",func(progress progressFn)(any,error){
+		return syncOneNativePackage(env,a)
+	},func(v any){
+		refreshLocal()
+		setStatus(a.Name+" · "+v.(Done).Msg,cOK)
+	})
+}
+func toggleNativeVersion(year string){
+	r:=current()
+	if ui.busy || r==nil || !r.native || r.nativeExternal || !containsNativeYear(r.nativeYears,year){return}
+	skip:=!hookSkipped(r.app.Key,year)
+	setHookSkipped(r.app.Key,year,skip)
+	if r.nativeInfo!=nil{applyNativeSelection()}else{
+		refreshLocal()
+		setStatus(r.app.Label+" · Max "+year+" selection saved for first installation",cOK)
+	}
 }
 
 // toggleHook: tick / untick one version of the selected toolbar's program — hooks it or takes the hook
@@ -1229,6 +1294,10 @@ func act(a string) {
 		}
 	case a == "log":
 		openURL(filepath.Join(ui.root, metaDir, "install.log"))
+	case a=="pluginapply":
+		applyNativeSelection()
+	case strings.HasPrefix(a,"pluginyear:"):
+		toggleNativeVersion(strings.TrimPrefix(a,"pluginyear:"))
 	case strings.HasPrefix(a, "hook:"):
 		var i int
 		fmt.Sscanf(a, "hook:%d", &i)
@@ -1571,8 +1640,36 @@ func paintPluginDetails(dc uintptr, r *row, box rect) {
 	y += S(42)
 	y = section(dc, x, y, w, "THIS PC")
 	pt, pc := pcSummary(r)
-	if pluginKind(r) == maxPackageKind {
-		pt += "  ·  a plugin for 3ds Max 2025–2027: copied to this PC's ApplicationPlugins with 3ds Max › Install on this PC (restart 3ds Max)"
+	if r.native {
+		if r.nativeExternal {
+			textWrap(dc,R(x,y,w,S(140)),"Installed outside Studio Installer — managed selection won't change this copy.",cWarn,fontSmall,true)
+			return
+		}
+		if len(r.nativeYears)==0{
+			textWrap(dc,R(x,y,w,S(100)),"No compatible 3ds Max versions detected on this PC.",cDim,fontUI,true)
+			return
+		}
+		y+=textWrap(dc,R(x,y,w,S(100)),"Choose the Max versions for this plugin. Close Max before changing them.",cDim,fontSmall,true)+S(6)
+		for _,year:=range r.nativeYears{
+			skip:=hookSkipped(r.app.Key,year)
+			checkbox(dc,R(x,y+S(2),S(16),S(16)),!skip)
+			addHit(R(x-S(2),y,w,S(23)),"pluginyear:"+year,"Install or remove this plugin for Max "+year+" only",!ui.busy)
+			s,c:="not installed",cDim
+			if containsNativeYear(r.nativeActive,year){s,c="✓  installed",cOK}
+			if skip {s,c="unticked",cDim;if containsNativeYear(r.nativeActive,year){s,c="pending removal",cWarn}}
+			// Do not automatically replace a previous standalone .dlm.
+			if r.nativeManual[year]{s,c="manual .dlm",cWarn}
+			text(dc,R(x+S(24),y,w-S(24),S(23)),"3ds Max "+year,cFg,fontUI,dtLeft)
+			text(dc,R(x+S(24),y,w-S(24),S(23)),s,c,fontSmall,dtRight)
+			y+=S(25)
+		}
+		y+=S(5)
+		if r.inst!=nil {
+			button(dc,R(x,y,imin(w,S(175)),S(28)),"pluginapply","Apply selection","Apply only this plugin to the chosen Max versions",!ui.busy,false)
+		} else {
+			text(dc,R(x,y,w,S(24)),"Selection saved for the first installation",cDim,fontSmall,dtLeft)
+		}
+		return
 	} else if r.inst != nil {
 		pt = "Nothing to install here — the toolbar reads it from the drive (TOOLS ▾)"
 	}

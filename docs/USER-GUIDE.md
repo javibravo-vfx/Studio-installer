@@ -4,6 +4,10 @@
 
 The installed app list is refreshed when Studio Installer checks for updates. The owner manages the catalogue in the private Studio-Updates repository's `apps.json`. Public apps use their GitHub releases; a private app needs an initial ZIP installation and authorized update access (Settings). No GitHub login is required. Retired apps remain installed but receive no updates; the last known inventory is kept when the service is offline. See [distribution setup](../distribution/README.md).
 
+## Native 3ds Max plug-ins on this PC (0.6.3+)
+
+Select a native plug-in such as Overscan Modifier or Studio Outliner in the 3ds Max section. Tick which compatible Max releases should load it. Changes apply immediately to the selected plug-in when its package is already on the drive, or are saved for first installation; Apply selection retries an installation. Untick all to remove only the managed local copy. Close 3ds Max first and restart after a change. The shared package, other PCs, toolbar hooks, and other plug-ins are not changed. Existing version-specific choices persist when the package is updated or rolled back. A manually installed package is never replaced. For Overscan Modifier, move previously installed standalone .dlm files out of the Max plug-ins directories before enabling the managed copy. Other plug-in search paths must also not contain a duplicate.
+
 ## Where things go
 
 | Where | What | Who does it |

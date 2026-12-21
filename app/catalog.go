@@ -122,7 +122,16 @@ func validCatalogEntry(e catalogEntry, known map[string]App) (App, error) {
 		if a.Kind != "release" && a.Kind != "branch" { return App{}, errors.New("unsupported toolbar") }
 		if _, ok := known[a.Key]; !ok { return App{}, errors.New("new toolbar hooks need installer support") }
 	}
+	if len(a.MaxVersions)>0 {
+		if a.Plugin!="max" || len(a.MaxVersions)>20{return App{},errors.New("invalid native Max versions")}
+		seen:=map[string]bool{}
+		for _,year:=range a.MaxVersions{
+			if !nativeYearRE.MatchString(year)||seen[year]{return App{},errors.New("invalid native Max version")}
+			seen[year]=true
+		}
+	}
 	if old, ok := known[a.Key]; ok {
+		if len(a.MaxVersions)==0 {a.MaxVersions=old.MaxVersions}
 		if !sameAppLayout(a, old) { return App{}, errors.New("installation layout cannot change for an existing key") }
 		// Retain canonical path spelling, and existing release metadata for known
 		// protected apps whose repository name was intentionally omitted.
