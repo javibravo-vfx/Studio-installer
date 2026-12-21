@@ -33,6 +33,7 @@ func main() {
 	after := fs.String("after-update", "", "")
 	sel := fs.String("select", "", "")
 	loadAppPaths()
+	loadPrivateAccess()
 	cli := false
 	for _, a := range os.Args[1:] {
 		for _, f := range []string{"--update", "--install-local", "--status", "--version", "--zip", "-h", "--help", "-help"} {
@@ -128,6 +129,16 @@ func cliUpdate(root, arg string) int {
 	}
 	code := 0
 	for _, a := range list {
+		if a.Paid {
+			if installedOn(root, a) == nil {
+				fmt.Printf("%-13s first install from ZIP\n", a.Key)
+				continue
+			}
+			if !updateAccess.valid() {
+				fmt.Printf("%-13s private updates not configured; use ZIP\n", a.Key)
+				continue
+			}
+		}
 		r, err := available(a)
 		if err == nil {
 			if in := installedOn(rootFor(a, root, cliApps), a); in != nil && !isNewer(r.Version, in.Version) {
@@ -262,7 +273,9 @@ func cliStatus(root string) int {
 			drive = in.Version
 		}
 		gh := ""
-		if r, err := available(a); err == nil {
+		if a.Paid && (drive == "-" || !updateAccess.valid()) {
+			gh = "from ZIP"
+		} else if r, err := available(a); err == nil {
 			gh = r.Version
 		} else {
 			gh = "? (" + err.Error() + ")"
