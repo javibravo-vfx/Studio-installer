@@ -121,7 +121,7 @@ jobs:
           if (-not (Test-Path "$st\2027 - 64bit\ENU\scripts\startup\StudioToolbar-max_Start.ms")) { throw "2027 not hooked" }
           ./scripts/capture.ps1 -Exe "dist\StudioInstaller.exe" -Root $root -AppsRoot "$env:RUNNER_TEMP\apps" -Select max -Wait 5 -Out ".github\ci\versions.png"
       - name: Native plug-in selection (real Overscan release, fake Max installs)
-        shell: pwsh
+        shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
