@@ -8,28 +8,32 @@ from sync import entries, validate_zip
 class RegistryTest(unittest.TestCase):
     def test_registry(self):
         apps = entries()
-        self.assertEqual(len(apps), 12)
-        self.assertEqual({e["key"] for e in apps if e["access"] == "private"}, {"addon-max2all", "addon-drivinglab", "addon-studiooutliner"})
+        self.assertEqual(len(apps), len({e["key"] for e in apps}))
 
     def test_manifests_and_release_package(self):
-        apps = {e["key"]: e for e in entries()}
+        # Independent fixtures: adding/removing apps or changing access must
+        # not require changes to the tests.
+        addon = {"key": "addon-drivinglab", "plugin": "max"}
+        other = {"key": "addon-other", "plugin": "max"}
+        portable = {"pc": True, "exe": "PhotoLiteFast.exe", "zipPrefix": "PhotoLiteFast"}
+        wrong = {"pc": True, "exe": "Other.exe", "zipPrefix": "Other"}
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "test.zip"
             with zipfile.ZipFile(p,"w") as z:
                 z.writestr("DrivingLab/addon.json", json.dumps({"name":"DrivingLab","version":"2.7.2"}))
-            validate_zip(p,apps["addon-drivinglab"],"2.7.2")
+            validate_zip(p,addon,"2.7.2")
             with self.assertRaises(ValueError):
-                validate_zip(p,apps["addon-max2all"],"2.7.2")
+                validate_zip(p,other,"2.7.2")
             with zipfile.ZipFile(p,"w") as z:
                 z.writestr("PhotoLiteFast/PhotoLiteFast.exe", b"fake")
-            validate_zip(p, apps["photolitefast"], "1.0.0")
+            validate_zip(p, portable, "1.0.0")
             with self.assertRaises(ValueError):
-                validate_zip(p, apps["vfxexplorer"], "1.0.0")
+                validate_zip(p, wrong, "1.0.0")
 
     def test_invalid_duplicate(self):
-        apps = entries()
+        a = {"key":"example","repo":"javibravo-vfx/Example","kind":"release","asset":"Example-{v}.zip","enabled":True,"access":"public"}
         with tempfile.TemporaryDirectory() as d:
             p = Path(d)/"apps.json"
-            p.write_text(json.dumps({"schema":1,"apps":[apps[0],apps[0]]}))
+            p.write_text(json.dumps({"schema":1,"apps":[a,a]}))
             with self.assertRaises(ValueError):
                 entries(p)

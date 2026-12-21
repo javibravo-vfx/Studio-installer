@@ -26,7 +26,7 @@ var catalogHTTP = &http.Client{
 }
 var catalogKeyRE = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 var catalogRepoRE = regexp.MustCompile(`(?i)^javibravo-vfx/[a-z0-9_.-]+$`)
-var catalogComponentRE = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_. -]{0,100}$`)
+var catalogComponentRE = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_. -]{0,100}$`)
 var catalogAssetRE = regexp.MustCompile(`(?i)^[a-z0-9_. -]+\{v\}[a-z0-9_. -]*\.zip$`)
 
 type catalogEntry struct {
