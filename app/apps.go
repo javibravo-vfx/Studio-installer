@@ -23,6 +23,7 @@ type App struct {
 	PC                       bool
 	Exe                      string
 	Plugin                   string
+	MaxVersions              []string // available native Max builds, from the catalogue
 	Paid                     bool
 	Disabled                 bool // retired in the remote catalogue; keep its installation
 	About                    string
@@ -47,7 +48,9 @@ var defaultApps = []App{
 	{Key: "addon-drivinglab", Label: "DrivingLab", Repo: "javibravo-vfx/StudioDriving-lab", Folder: "max/tools/DrivingLab", Kind: "zip",
 		Asset: "DrivingLab-v{v}.zip", Plugin: "max", Paid: true, About: "Car rig: wheels, body shake and road surfaces"},
 	{Key: "addon-studiooutliner", Label: "Studio Outliner", Repo: "javibravo-vfx/StudioOutliner-max", Folder: "max/tools/StudioOutliner", Kind: "zip",
-		Asset: "StudioOutliner-v{v}.zip", Plugin: "max", Paid: true, About: "Maya-style outliner for 3ds Max 2025–2027 (a plugin: copied to this PC's ApplicationPlugins)"},
+		Asset: "StudioOutliner-v{v}.zip", Plugin: "max", MaxVersions: []string{"2025","2026","2027"}, Paid: true, About: "Maya-style outliner for 3ds Max 2025–2027 (a plugin: copied to this PC's ApplicationPlugins)"},
+	{Key: "addon-overscanmodifier", Label: "Overscan Modifier", Repo: "javibravo-vfx/OverscanModifier-max", Folder: "max/tools/OverscanModifier", Kind: "zip",
+		Asset: "OverscanModifier-v{v}.zip", Plugin: "max", MaxVersions: []string{"2025","2026","2027"}, About: "Camera overscan, render scale and Nuke export."},
 	{Key: "vfxexplorer", Label: "VFX Explorer", Repo: "javibravo-vfx/VFX-Explorer", Folder: "VFXExplorer", Kind: "release",
 		Asset: "VFXExplorer_{v}_Windows_x64_Portable.zip", ZipPrefix: "VFXExplorer", PC: true, Exe: "VFXExplorer.exe"},
 	{Key: "photolitefast", Label: "Photo Lite Fast", Repo: "javibravo-vfx/PhotoLiteFast", Folder: "PhotoLiteFast", Kind: "release",

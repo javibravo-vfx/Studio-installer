@@ -120,12 +120,39 @@ jobs:
           if (Test-Path "$st\2025 - 64bit\ENU\scripts\startup\StudioToolbar-max_Start.ms") { throw "2025 was unticked but got hooked" }
           if (-not (Test-Path "$st\2027 - 64bit\ENU\scripts\startup\StudioToolbar-max_Start.ms")) { throw "2027 not hooked" }
           ./scripts/capture.ps1 -Exe "dist\StudioInstaller.exe" -Root $root -AppsRoot "$env:RUNNER_TEMP\apps" -Select max -Wait 5 -Out ".github\ci\versions.png"
+      - name: Native plug-in selection (real Overscan release, fake Max installs)
+        shell: powershell
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $pf = "$env:RUNNER_TEMP\fakepf"
+          $env:ProgramFiles = $pf; $env:ProgramW6432 = $pf; ${env:ProgramFiles(x86)} = $pf
+          $cfg = "$env:USERPROFILE\.studio-toolbar\installer.json"
+          $j = Get-Content $cfg -Raw | ConvertFrom-Json
+          $j | Add-Member -Force -NotePropertyName skip_hooks -NotePropertyValue @("max:2025", "addon-overscanmodifier:2026")
+          $j | ConvertTo-Json | Set-Content $cfg -Encoding ascii
+          $root = "$env:RUNNER_TEMP\demo\.studio-toolbar"
+          $zipdir = "$env:RUNNER_TEMP\overscan"
+          gh release download v0.1.16 -R javibravo-vfx/OverscanModifier-max -p "OverscanModifier-v0.1.16.zip" -D $zipdir
+          if ($LASTEXITCODE) { throw "Overscan ZIP download failed" }
+          Start-Process -Wait -FilePath "dist\StudioInstaller.exe" -ArgumentList @("--zip", "$zipdir\OverscanModifier-v0.1.16.zip", "--root", $root)
+          Start-Process -Wait -FilePath "dist\StudioInstaller.exe" -ArgumentList @("--install-local", "--root", $root, "--apps", "max")
+          $p = "$env:APPDATA\Autodesk\ApplicationPlugins\OverscanModifier"
+          foreach ($year in @("2025", "2027")) {
+            if (-not (Test-Path "$p\Contents\$year\OverscanModifier.dlm")) { throw "Max $year plug-in missing" }
+          }
+          if (Test-Path "$p\Contents\2026\OverscanModifier.dlm") { throw "unticked 2026 plug-in copied" }
+          [xml]$xml = Get-Content "$p\PackageContents.xml" -Raw
+          $years = @($xml.ApplicationPackage.Components | Where-Object Description -eq "plugins parts" | ForEach-Object RuntimeRequirements | ForEach-Object SeriesMin)
+          if (($years -join ",") -ne "2025,2027") { throw "wrong package year selection: $years" }
+          if (-not (Test-Path "$root\max\tools\OverscanModifier\Contents\2026\OverscanModifier.dlm")) { throw "shared package modified" }
+          ./scripts/capture.ps1 -Exe "dist\StudioInstaller.exe" -Root $root -AppsRoot "$env:RUNNER_TEMP\apps" -Select addon-overscanmodifier -Wait 5 -Out ".github\ci\native-versions.png"
       - name: Commit the screenshot (real window, real GitHub data)
         shell: bash
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add docs/screenshot.png docs/screenshot-app.png .github/ci/locate-dialog.png .github/ci/folder-dialog.png .github/ci/versions.png
+          git add docs/screenshot.png docs/screenshot-app.png .github/ci/locate-dialog.png .github/ci/folder-dialog.png .github/ci/versions.png .github/ci/native-versions.png
           git diff --cached --quiet && exit 0
           git commit -m "docs: screenshot of the real window [skip ci]"
           git pull --rebase origin "${GITHUB_REF_NAME}"

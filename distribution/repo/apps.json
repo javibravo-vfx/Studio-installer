@@ -113,7 +113,29 @@
       "access": "private",
       "plugin": "max",
       "asset": "StudioOutliner-v{v}.zip",
-      "about": "Maya-style outliner for 3ds Max 2025–2027 (a plugin: copied to this PC's ApplicationPlugins)"
+      "about": "Maya-style outliner for 3ds Max 2025–2027 (a plugin: copied to this PC's ApplicationPlugins)",
+      "maxVersions": [
+        "2025",
+        "2026",
+        "2027"
+      ]
+    },
+    {
+      "key": "addon-overscanmodifier",
+      "label": "Overscan Modifier",
+      "repo": "javibravo-vfx/OverscanModifier-max",
+      "folder": "max/tools/OverscanModifier",
+      "kind": "zip",
+      "enabled": true,
+      "access": "public",
+      "plugin": "max",
+      "asset": "OverscanModifier-v{v}.zip",
+      "maxVersions": [
+        "2025",
+        "2026",
+        "2027"
+      ],
+      "about": "Native camera overscan, render scale and Nuke export. If you installed the .dlm manually, remove the old copy from Max's plugins folder before restarting Max."
     },
     {
       "key": "vfxexplorer",

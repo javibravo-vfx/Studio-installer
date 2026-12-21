@@ -341,26 +341,9 @@ func syncMaxPackages(root string, env Env) ([]Done, error) {
 			continue
 		}
 		want[strings.ToLower(a.Slug)] = true
-		target := filepath.Join(dst, a.Slug)
-		if pd := os.Getenv("ProgramData"); pd != "" && isDir(filepath.Join(pd, "Autodesk", "ApplicationPlugins", a.Slug)) {
-			// installed for every user with its own Install.bat: Max would load it twice
-			done = append(done, Done{a.Name, "already installed for all users (Install.bat) — left as it is"})
-			continue
-		}
-		if isDir(target) && !isFile(filepath.Join(target, pkgMark)) {
-			done = append(done, Done{a.Name, "already in " + target + " (installed by hand) — left as it is"})
-			continue
-		}
-		n, err := mirrorDir(a.Dir, target)
-		if err != nil {
-			return done, fmt.Errorf("%s: %v — close 3ds Max and try again", a.Name, err)
-		}
-		os.WriteFile(filepath.Join(target, pkgMark), []byte(a.Version+"\n"), 0o644)
-		msg := "plugin up to date"
-		if n > 0 {
-			msg = fmt.Sprintf("plugin %s copied to ApplicationPlugins — restart 3ds Max", a.Version)
-		}
-		done = append(done, Done{a.Name, msg})
+		d,err:=syncOneNativePackage(env,a)
+		if err!=nil{return done,err}
+		done=append(done,d)
 	}
 	entries, _ := os.ReadDir(dst)
 	for _, e := range entries {
@@ -395,43 +378,64 @@ func removeMaxPackages(env Env) []Done {
 // mirrorDir makes dst a copy of src (files that differ are copied, files src doesn't have are removed,
 // the marker kept). Returns how many files changed.
 func mirrorDir(src, dst string) (int, error) {
-	changed := 0
-	seen := map[string]bool{pkgMark: true}
-	err := filepath.Walk(src, func(p string, info os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, _ := filepath.Rel(src, p)
-		if info.IsDir() || rel == stampName {
-			return nil
-		}
-		seen[filepath.ToSlash(rel)] = true
-		t := filepath.Join(dst, rel)
-		if isFile(t) && hashOf(t) == hashOf(p) {
-			return nil
-		}
-		changed++
-		return copyFile(p, t)
-	})
-	if err != nil {
-		return changed, err
-	}
+	return mirrorNativeFiles(src,dst,nil)
+}
+func mirrorNativeFiles(src,dst string,plan *nativePlan)(int,error){
+	type fileCopy struct{from,to string}
+	var copies []fileCopy
 	var stale []string
-	filepath.Walk(dst, func(p string, info os.FileInfo, err error) error {
-		if err == nil && !info.IsDir() {
-			rel, _ := filepath.Rel(dst, p)
-			if !seen[filepath.ToSlash(rel)] {
-				stale = append(stale, p)
-			}
+	seen:=map[string]bool{pkgMark:true}
+	xmlPath:=filepath.Join(dst,"PackageContents.xml")
+	xmlChanged:=false
+	err:=filepath.Walk(src,func(p string,info os.FileInfo,err error)error{
+		if err!=nil{return err}
+		rel,_:=filepath.Rel(src,p)
+		if info.IsDir() || rel==stampName{return nil}
+		rel=filepath.ToSlash(rel)
+		if plan!=nil && plan.exclude[strings.ToLower(rel)]{return nil}
+		seen[rel]=true
+		t:=filepath.Join(dst,filepath.FromSlash(rel))
+		if plan!=nil && strings.EqualFold(rel,"PackageContents.xml"){
+			b,_:=os.ReadFile(t)
+			xmlChanged=string(b)!=string(plan.xml)
+			return nil
 		}
+		if !isFile(t)||hashOf(t)!=hashOf(p){copies=append(copies,fileCopy{p,t})}
 		return nil
 	})
-	for _, p := range stale {
-		if err := os.Remove(p); err != nil {
-			return changed, err
+	if err!=nil{return 0,err}
+	if err=filepath.Walk(dst,func(p string,info os.FileInfo,err error)error{
+		if err!=nil{return err}
+		if !info.IsDir(){
+			rel,_:=filepath.Rel(dst,p)
+			if !seen[filepath.ToSlash(rel)]{stale=append(stale,p)}
 		}
-		prune(filepath.Dir(p), dst)
+		return nil
+	});err!=nil && !os.IsNotExist(err){return 0,err}
+	if len(copies)+len(stale)>0 || xmlChanged {
+		if err=nativePackageUnlocked(dst);err!=nil{return 0,err}
+	}
+	changed:=0
+	for _,c:=range copies{
+		if err=copyFile(c.from,c.to);err!=nil{return changed,err}
 		changed++
 	}
-	return changed, nil
+	if xmlChanged{
+		f,e:=os.CreateTemp(dst,".package-*.tmp")
+		if e!=nil{return changed,e}
+		p:=f.Name()
+		defer os.Remove(p)
+		_,e=f.Write(plan.xml)
+		ce:=f.Close()
+		if e==nil{e=ce}
+		if e!=nil{return changed,e}
+		if e=os.Rename(p,xmlPath);e!=nil{return changed,e}
+		changed++
+	}
+	for _,p:=range stale{
+		if err=os.Remove(p);err!=nil{return changed,err}
+		prune(filepath.Dir(p),dst)
+		changed++
+	}
+	return changed,nil
 }

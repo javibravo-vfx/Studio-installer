@@ -1,5 +1,13 @@
 # Changelog — Studio Installer
 
+## 0.6.3
+
+**Native 3ds Max plug-ins: per-version selection**
+- Select which installed Max releases should load each native plug-in, independently from the toolbar and from other plug-ins. Unticking all removes only this PC's managed package.
+- Keep the shared ZIP/package and backups intact; scope each local ApplicationPlugins manifest to selected years, omit unreferenced version-specific modules, and preserve choices through updates and rollback.
+- Overscan Modifier is available as a public package for Max 2025, 2026 and 2027. Standalone manually installed copies in Max's standard plug-in directories are not replaced.
+- Close Max before installing or removing native plug-ins. Packages installed outside Studio Installer are not changed.
+
 ## 0.6.2
 
 **Live app catalogue**
