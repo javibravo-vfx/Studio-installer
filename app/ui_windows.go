@@ -53,6 +53,10 @@ var ui struct {
 	hits        []hit
 	notesScroll int
 	notesMax    int
+	listScroll, listMax int
+	listRect rect
+	rowTop []int
+	revealSelection bool
 	detailsRect rect
 	checked     bool // GitHub was checked at least once
 	queue       []func()
@@ -113,14 +117,36 @@ func background(label string, work func(progress progressFn) (any, error), done 
 
 // ── data ─────────────────────────────────────────────────────────────────────
 
+// Rebuild from the current catalogue, keeping installed retired apps visible
+// without checking or downloading them. Preserve selection by stable key.
+func rebuildRows() {
+	selected := ""
+	if r := current(); r != nil { selected = r.app.Key }
+	old := map[string]*row{}
+	for _, r := range ui.rows { old[r.app.Key] = r }
+	ui.rows = nil
+	for i := range Apps {
+		a := &Apps[i]
+		if a.Disabled && installedOn(rootOf(a), a) == nil {
+			if a.Plugin == "" || findPlugin(ui.root, ui.env, a) == nil { continue }
+		}
+		r := old[a.Key]
+		if r == nil || r.app != a { r = &row{app:a} }
+		ui.rows = append(ui.rows,r)
+	}
+	ui.sel = 0
+	for i,r := range ui.rows { if r.app.Key == selected { ui.sel=i; break } }
+}
+
 func refreshLocal() {
+	rebuildRows()
 	ui.targets = map[string][]Target{}
 	for _, t := range localTargets(ui.root, ui.env, nil, false) {
 		ui.targets[t.DCC] = append(ui.targets[t.DCC], t)
 	}
 	for _, r := range ui.rows {
 		r.inst = installedOn(rootOf(r.app), r.app)
-		if r.app.Paid && r.inst == nil { r.remote, r.checked = nil, false } else if r.app.Paid && !newer(r) { r.checked = false }
+		if r.app.Disabled || (r.app.Paid && r.inst == nil) { r.remote, r.checked = nil, false } else if r.app.Paid && !newer(r) { r.checked = false }
 		r.found = nil
 		if r.app.Plugin != "" && r.inst == nil {
 			r.found = findPlugin(ui.root, ui.env, r.app)
@@ -142,15 +168,18 @@ func current() *row {
 func checkedRows(localOnly bool) []*row {
 	var out []*row
 	for _, r := range ui.rows {
-		if r.checked && (!localOnly || r.app.DCC != "" || r.app.PC) {
+		if !r.app.Disabled && r.checked && (!localOnly || r.app.DCC != "" || r.app.PC) {
 			out = append(out, r)
 		}
 	}
 	return out
 }
 
+func canTick(r *row) bool {
+	return !r.app.Disabled && (!r.app.Paid || (r.inst != nil && (r.app.PC || r.app.DCC != "" || newer(r))))
+}
 func newer(r *row) bool {
-	return r.remote != nil && r.inst != nil && isNewer(r.remote.Version, r.inst.Version)
+	return !r.app.Disabled && r.remote != nil && r.inst != nil && isNewer(r.remote.Version, r.inst.Version)
 }
 
 func pluginKind(r *row) string {
@@ -233,6 +262,7 @@ func pcSummary(r *row) (string, uintptr) {
 }
 
 func ghText(r *row) (string, uintptr) {
+	if r.app.Disabled { return "Retired", cDim }
 	if r.app.Paid {
 		if r.inst == nil { return "Install from ZIP…", cAccent }
 		if !updateAccess.valid() { return "Set update access…", cDim }
@@ -257,19 +287,25 @@ func ghText(r *row) (string, uintptr) {
 // ── GitHub ───────────────────────────────────────────────────────────────────
 
 type ghResult struct {
+	apps []App
+	catalogErr bool
 	remotes map[string]Remote
 	errs    map[string]string
 	self    *Remote
 }
 
 func checkGitHub() {
+	previous := append([]App(nil), Apps...)
 	background("Checking for updates…", func(progress progressFn) (any, error) {
 		res := ghResult{remotes: map[string]Remote{}, errs: map[string]string{}}
+		res.apps = previous
+		if next, err := fetchCatalog(previous); err == nil { res.apps = next } else { res.catalogErr = true }
 		var mu sync.Mutex
 		var wg sync.WaitGroup
-		for i := range Apps {
-			if Apps[i].Paid && (!updateAccess.valid() || installedOn(ui.root, &Apps[i]) == nil) {
-				continue // never offer the initial installation as a remote download
+		for i := range res.apps {
+			a := &res.apps[i]
+			if a.Disabled || (a.Paid && (!updateAccess.valid() || installedOn(rootOf(a), a) == nil)) {
+				continue // retired or initial private install
 			}
 			wg.Add(1)
 			go func(a *App) {
@@ -282,7 +318,7 @@ func checkGitHub() {
 					res.remotes[a.Key] = r
 				}
 				mu.Unlock()
-			}(&Apps[i])
+			}(&res.apps[i])
 		}
 		wg.Wait()
 		if s, err := checkSelf(); err == nil {
@@ -291,6 +327,8 @@ func checkGitHub() {
 		return res, nil
 	}, func(v any) {
 		res := v.(ghResult)
+		Apps = res.apps
+		refreshLocal()
 		ui.checked = true
 		n := 0
 		for _, r := range ui.rows {
@@ -309,6 +347,7 @@ func checkGitHub() {
 		if lastVia == "curl" {
 			via = "  ·  via curl.exe"
 		}
+		if res.catalogErr { via += "  ·  saved app list" }
 		if rateLimitReset.After(time.Now()) {
 			via = "  ·  GitHub's limit for this network until " + rateLimitReset.Format("15:04") + ": last known versions"
 		}
@@ -363,9 +402,11 @@ func withShared(list []*row) []*row {
 		}
 	}
 	if hasTB && !hasShared {
-		sh := ui.rows[0]
-		if sh.remote != nil && (sh.inst == nil || newer(sh)) {
-			list = append([]*row{sh}, list...)
+		for _, sh := range ui.rows {
+			if sh.app.Key == "shared" && !sh.app.Disabled && sh.remote != nil && (sh.inst == nil || newer(sh)) {
+				list = append([]*row{sh}, list...)
+				break
+			}
 		}
 	}
 	return list
@@ -395,7 +436,7 @@ func installRemote(a *App, r Remote, drive, apps string, progress progressFn) (*
 func updateDrive() {
 	var list []*row
 	for _, r := range withShared(checkedRows(false)) {
-		if r.remote != nil && (!r.app.Paid || newer(r)) {
+		if !r.app.Disabled && r.remote != nil && (!r.app.Paid || newer(r)) {
 			list = append(list, r)
 		}
 	}
@@ -891,7 +932,7 @@ func locateApp() {
 }
 
 func pickAppsRoot() {
-	d := pickFolder(ui.hwnd, "Apps folder on this PC (VFX Explorer, Photo Lite Fast and 3D Lite Fast, each in its own subfolder)", ui.appsRoot)
+	d := pickFolder(ui.hwnd, "Apps folder on this PC (each app in its own subfolder)", ui.appsRoot)
 	if d == "" {
 		return
 	}
@@ -1143,6 +1184,10 @@ func act(a string) {
 		}
 	case a == "check":
 		checkGitHub()
+	case a == "listup":
+		ui.listScroll = imax(0,ui.listScroll-ui.listRect.h())
+	case a == "listdown":
+		ui.listScroll = imin(ui.listMax,ui.listScroll+ui.listRect.h())
 	case a == "update":
 		updateDrive()
 	case a == "local":
@@ -1179,7 +1224,7 @@ func act(a string) {
 	case a == "gear":
 		gearMenu()
 	case a == "repo":
-		if r := current(); r != nil {
+		if r := current(); r != nil && r.app.Repo != "" {
 			openURL("https://github.com/" + r.app.Repo)
 		}
 	case a == "log":
@@ -1191,13 +1236,14 @@ func act(a string) {
 	case strings.HasPrefix(a, "chk:"):
 		var i int
 		fmt.Sscanf(a, "chk:%d", &i)
+		if i < 0 || i >= len(ui.rows) || !canTick(ui.rows[i]) || ui.busy { return }
 		ui.rows[i].checked = !ui.rows[i].checked
 		ui.sel = i
 		ui.notesScroll = 0
 	case strings.HasPrefix(a, "row:"):
 		var i int
 		fmt.Sscanf(a, "row:%d", &i)
-		if ui.sel != i {
+		if i >= 0 && i < len(ui.rows) && ui.sel != i {
 			ui.sel, ui.notesScroll = i, 0
 		}
 	}
@@ -1279,7 +1325,29 @@ func paint(dc uintptr, w, h int) {
 	// list: the studio toolbars (on the drive), then the apps (on this PC)
 	rowH := S(40)
 	cols := []int{S(18), S(48), leftW * 36 / 100, leftW * 53 / 100, leftW * 72 / 100}
-	ry := y
+	ui.listRect = R(0,y,leftW,imax(0,bottom-y))
+	ui.rowTop = make([]int,len(ui.rows))
+	contentH := 0
+	for i,r := range ui.rows {
+		if i == 0 || appGroup(r.app) != appGroup(ui.rows[i-1].app) {
+			if i > 0 { contentH += S(10) }
+			contentH += S(52)
+		}
+		ui.rowTop[i] = contentH
+		contentH += rowH
+	}
+	ui.listMax = imax(0,contentH-ui.listRect.h())
+	if ui.revealSelection && ui.sel >= 0 && ui.sel < len(ui.rowTop) {
+		at := ui.rowTop[ui.sel]
+		if at < ui.listScroll { ui.listScroll=at }
+		if at+rowH > ui.listScroll+ui.listRect.h() { ui.listScroll=at+rowH-ui.listRect.h() }
+		ui.revealSelection=false
+	}
+	ui.listScroll=imax(0,imin(ui.listScroll,ui.listMax))
+	ry := y-ui.listScroll
+	clip := call(gdi,"SaveDC",dc)
+	call(gdi,"IntersectClipRect",dc,0,n(y),n(leftW),n(bottom))
+	listHitStart := len(ui.hits)
 	// group header: the group's name and where it lives (click to change), then the column labels
 	group := func(title, path, pathAct, pathTip string, pathCol uintptr, labels []string) {
 		th, lh := S(30), S(22)
@@ -1307,24 +1375,24 @@ func paint(dc uintptr, w, h int) {
 		ry += th + lh
 	}
 	for i, r := range ui.rows {
-		if i == 0 {
+		groupStart := i == 0 || appGroup(r.app) != appGroup(ui.rows[i-1].app)
+		if groupStart && i > 0 { ry += S(10) }
+		if groupStart && appGroup(r.app) == 0 {
 			dc2 := cMuted
 			if !isDir(ui.root) {
 				dc2 = cErr
 			}
 			group("Studio Toolbars", ui.root, "root",
 				"The studio drive: the toolbars live here for everyone (every PC reads them from here) — click to pick another folder",
-				dc2, []string{"ON THE DRIVE", "GITHUB", "THIS PC"})
-		} else if r.app.Plugin != "" && ui.rows[i-1].app.Plugin == "" {
-			ry += S(10)
+				dc2, []string{"ON THE DRIVE", "UPDATE", "THIS PC"})
+		} else if groupStart && appGroup(r.app) == 1 {
 			group("3ds Max", filepath.Join(ui.root, filepath.FromSlash(maxTools)), "plugdir",
 				"Plugins for 3ds Max, in max\\tools (TOOLS ▾ of the toolbar, by kind of work) — click to open the folder. Your own scripts: scripts\\max (SCRIPTS ▾)",
 				cMuted, []string{"ON THE DRIVE", "UPDATE", "THIS PC"})
-		} else if r.app.PC && !ui.rows[i-1].app.PC {
-			ry += S(10)
+		} else if groupStart && appGroup(r.app) == 2 {
 			group("Apps", ui.appsRoot, "approot",
 				"Where new apps are installed on this PC — click to pick another folder. An app you already have elsewhere: select it and Locate…",
-				cMuted, []string{"ON THIS PC", "GITHUB", ""})
+				cMuted, []string{"ON THIS PC", "UPDATE", ""})
 		}
 		rr := R(0, ry, leftW, rowH)
 		if i == ui.sel {
@@ -1335,7 +1403,7 @@ func paint(dc uintptr, w, h int) {
 		}
 		addHit(rr, fmt.Sprintf("row:%d", i), "", true)
 		cb := R(cols[0], ry+(rowH-S(15))/2, S(15), S(15))
-		if !r.app.Paid || (r.inst != nil && r.remote != nil && newer(r)) {
+		if canTick(r) {
 			addHit(R(0, ry, cols[1]-S(4), rowH), fmt.Sprintf("chk:%d", i), "Tick for Update / Install on this PC", !ui.busy)
 			checkbox(dc, cb, r.checked)
 		}
@@ -1355,6 +1423,25 @@ func paint(dc uintptr, w, h int) {
 		ry += rowH
 	}
 
+	call(gdi,"RestoreDC",dc,clip)
+	// Clip clickable list regions as well as pixels, so scrolled rows never
+	// obscure the Settings button or action bar.
+	hits := ui.hits[:listHitStart]
+	for _, ht := range ui.hits[listHitStart:] {
+		if int(ht.r.T)<y { ht.r.T=int32(y) }
+		if int(ht.r.B)>bottom { ht.r.B=int32(bottom) }
+		if ht.r.T<ht.r.B && ht.r.L<ht.r.R { hits=append(hits,ht) }
+	}
+	ui.hits=hits
+	if ui.listMax>0 && ui.listRect.h()>0 {
+		track := R(leftW-S(7),y,S(5),ui.listRect.h())
+		fill(dc,track,cLine)
+		thumbH := imax(S(22),ui.listRect.h()*ui.listRect.h()/contentH)
+		thumbY := y+(ui.listRect.h()-thumbH)*ui.listScroll/ui.listMax
+		fill(dc,R(leftW-S(7),thumbY,S(5),thumbH),cMuted)
+		addHit(R(leftW-S(11),y,S(11),thumbY-y),"listup","Scroll apps up",true)
+		addHit(R(leftW-S(11),thumbY+thumbH,S(11),bottom-thumbY-thumbH),"listdown","Scroll apps down",true)
+	}
 	// action buttons
 	ay := bottom + (actH-S(34))/2
 	nCheck := len(checkedRows(false))
@@ -1453,7 +1540,9 @@ func paintPluginDetails(dc uintptr, r *row, box rect) {
 				"To have it on the drive for every PC (and in TOOLS ▾), Install from ZIP…")
 		}
 	}
-	if r.app.Paid {
+	if r.app.Disabled {
+		lines = append(lines,"Retired from the catalogue. Installed files are left intact.")
+	} else if r.app.Paid {
 		lines = append(lines, "First install from ZIP. After configuring private update access in Settings, newer versions appear in the Update column.")
 	}
 	for _, l := range lines {
@@ -1510,15 +1599,18 @@ func paintDetails(dc uintptr, r *row, box rect) {
 	}
 	text(dc, R(x, y, w, S(26)), title, cFg, fontTitle, dtLeft)
 	y += S(30)
-	rw := textWidth(dc, r.app.Repo, fontUI)
-	rr := R(x, y, imin(rw, w), S(20))
-	addHit(rr, "repo", "Open on GitHub", true)
-	rc := cAccent
-	if ui.hover == "repo" {
-		rc = rgb(120, 225, 245)
+	if r.app.Paid {
+		text(dc,R(x,y,w,S(20)),"Protected updates",cMuted,fontUI,dtLeft)
+		y += S(22)
+	} else if r.app.Repo != "" {
+		rw := textWidth(dc, r.app.Repo, fontUI)
+		rr := R(x, y, imin(rw, w), S(20))
+		addHit(rr, "repo", "Open on GitHub", true)
+		rc := cAccent
+		if ui.hover == "repo" { rc = rgb(120, 225, 245) }
+		text(dc, rr, r.app.Repo, rc, fontUI, dtLeft)
+		y += S(22)
 	}
-	text(dc, rr, r.app.Repo, rc, fontUI, dtLeft)
-	y += S(22)
 	lines := []string{"Drive  " + appDir(ui.root, r.app)}
 	if r.app.PC {
 		lines = []string{"Folder  " + appDir(rootOf(r.app), r.app)}
@@ -1544,6 +1636,8 @@ func paintDetails(dc uintptr, r *row, box rect) {
 	} else {
 		lines = append(lines, "Not on the drive yet")
 	}
+	if r.app.Disabled { lines = append(lines,"Retired from the catalogue. Installed files are left intact.")
+	} else if r.app.Paid { lines = append(lines,"First install from ZIP. Updates need private update access.") }
 	if b := backupInfo(rootOf(r.app), r.app); b != nil {
 		lines = append(lines, "Rollback available: back to "+orDash(b.From))
 	}
@@ -1796,7 +1890,10 @@ func wndProc(h, m, w, l uintptr) uintptr {
 		var p point
 		p.X, p.Y = int32(int16(l&0xFFFF)), int32(int16(l>>16))
 		call(user, "ScreenToClient", h, ptr(&p))
-		if ui.detailsRect.in(p) && ui.notesMax > 0 {
+		if ui.listRect.in(p) && ui.listMax > 0 {
+			ui.listScroll=imax(0,imin(ui.listMax,ui.listScroll-int(int16(w>>16))*S(90)/120))
+			redraw()
+		} else if ui.detailsRect.in(p) && ui.notesMax > 0 {
 			ui.notesScroll -= int(int16(w>>16)) * S(40) / 120
 			ui.notesScroll = imax(0, imin(ui.notesScroll, ui.notesMax))
 			redraw()
@@ -1807,11 +1904,13 @@ func wndProc(h, m, w, l uintptr) uintptr {
 		case 0x26: // up
 			if ui.sel > 0 {
 				ui.sel--
+				ui.revealSelection=true
 				ui.notesScroll = 0
 			}
 		case 0x28: // down
 			if ui.sel < len(ui.rows)-1 {
 				ui.sel++
+				ui.revealSelection=true
 				ui.notesScroll = 0
 			}
 		case 0x20: // space
@@ -1862,13 +1961,13 @@ func runUI() {
 		ui.root = currentRoot()
 	}
 	settleMaxPlugins(ui.root)
-	for i := range Apps {
-		ui.rows = append(ui.rows, &row{app: &Apps[i]})
-	}
-	ui.sel = 1
+	rebuildRows()
+	ui.sel = 0
+	if len(ui.rows)>1 { ui.sel=1 }
 	for i, r := range ui.rows {
 		if r.app.Key == uiSelect {
 			ui.sel = i
+			ui.revealSelection=true
 		}
 	}
 	ui.hwnd = call(user, "CreateWindowExW", 0, u("StudioInstaller"), u("Studio Installer"),

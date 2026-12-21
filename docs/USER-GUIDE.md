@@ -1,5 +1,9 @@
 # Studio Installer — user guide
 
+## App catalogue (0.6.2 and later)
+
+The installed app list is refreshed when Studio Installer checks for updates. The owner manages the catalogue in the private Studio-Updates repository's `apps.json`. Public apps use their GitHub releases; a private app needs an initial ZIP installation and authorized update access (Settings). No GitHub login is required. Retired apps remain installed but receive no updates; the last known inventory is kept when the service is offline. See [distribution setup](../distribution/README.md).
+
 ## Where things go
 
 | Where | What | Who does it |

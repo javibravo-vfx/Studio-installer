@@ -1,7 +1,13 @@
-# Install ONLY in the PRIVATE Studio-Updates distribution repository.
+# Mirror only into the PRIVATE distribution repository; keep commercial ZIPs private.
 name: Mirror private add-on releases
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'sync.py'
+      - 'apps.json'
+      - '.github/workflows/sync.yml'
   schedule:
     - cron: "17 * * * *"
 permissions:
@@ -19,10 +25,17 @@ jobs:
           SOURCE_READ_TOKEN: ${{ secrets.SOURCE_READ_TOKEN }}
           DIST_TOKEN: ${{ github.token }}
           DIST_REPO: ${{ github.repository }}
-        run: python3 sync.py
+        run: |
+          if [ -z "$SOURCE_READ_TOKEN" ]; then
+            echo "::notice::Set SOURCE_READ_TOKEN in repository Actions secrets to enable mirroring."
+            exit 0
+          fi
+          python3 sync.py
       - name: Commit catalog
+        if: success() || failure()
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
           git add catalog/
           git diff --cached --quiet || (git commit -m 'Mirror commercial update metadata' && git push)
+

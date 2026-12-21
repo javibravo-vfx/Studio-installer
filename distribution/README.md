@@ -1,12 +1,16 @@
-# Private commercial updates — owner access setup
+# App catalogue and private updates — setup
 
-The existing public updater remains unchanged. Paid add-ons stay ZIP-first; the
+The existing public updater remains available. Studio Installer 0.6.2+ reads the catalogue from the HTTPS service; the built-in and last-known app lists are its offline fallback. Paid add-ons stay ZIP-first; the
 same **Update** button now installs newer authenticated releases for an add-on
 already present in `max/tools`. No GitHub login or PAT is needed on the PC.
 
-The current release uses one access key for the owner; it is not bundled with the exe.
+The service uses one access key for the owner; it is not bundled with the exe.
 Gumroad license validation can replace/extend the authorization function later.
 The tools themselves still run offline and never read a license.
+
+## Manage the live app list
+
+For this installation, edit `apps.json` in [Studio-Updates](https://github.com/javibravo-vfx/Studio-Updates), not the template in this repo. The registry is the single authority for the enabled list and public/private release channels. Change `enabled` to false to retire an app without uninstalling it; keep key and installation layout unchanged. New portable Windows apps and Max add-ons can be registered with their ZIP pattern and install layout. Existing toolbar hooks remain compiled into the installer. For protected sources, grant the source mirror PAT read access; keep source releases private. Never make Studio-Updates public. Public access in the catalogue does not change GitHub repo visibility.
 
 ## 1. Private distribution repository
 
@@ -70,7 +74,7 @@ and version, and uses the existing ZIP install/backup/rollback. Native
 packages such as Studio Outliner are mirrored to the current PC when Max is
 detected, just like the existing ZIP installer; close 3ds Max before updating.
 
-This release does **not** deploy a Worker, create credentials or enable Gumroad
+Studio Installer does **not** deploy a Worker, create credentials or enable Gumroad
 licenses by itself. Deployment depends on the owner's private repo and service
 account. Until configured, existing public updates and ZIP installs continue
 to work as before.

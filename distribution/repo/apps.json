@@ -1,0 +1,158 @@
+{
+  "schema": 1,
+  "apps": [
+    {
+      "key": "shared",
+      "label": "Shared library",
+      "repo": "javibravo-vfx/StudioToolbar-shared",
+      "folder": "shared",
+      "kind": "branch",
+      "enabled": true,
+      "access": "public",
+      "zipPrefix": "*",
+      "keepEdited": [
+        "lookdev/"
+      ]
+    },
+    {
+      "key": "max",
+      "label": "3ds Max",
+      "repo": "javibravo-vfx/StudioToolbar-max",
+      "folder": "max",
+      "kind": "release",
+      "enabled": true,
+      "access": "public",
+      "asset": "StudioToolbar-max-{v}.zip",
+      "zipPrefix": "StudioToolbar-max",
+      "versionFile": "StudioToolbar-max.py",
+      "dcc": "max"
+    },
+    {
+      "key": "nuke",
+      "label": "Nuke",
+      "repo": "javibravo-vfx/StudioToolbar-nuke",
+      "folder": "nuke",
+      "kind": "release",
+      "enabled": true,
+      "access": "public",
+      "asset": "StudioToolbar-nuke-{v}.zip",
+      "zipPrefix": "StudioToolbar-nuke",
+      "versionFile": "python/studiotoolbar_nuke.py",
+      "dcc": "nuke"
+    },
+    {
+      "key": "maya",
+      "label": "Maya",
+      "repo": "javibravo-vfx/StudioToolbar-maya",
+      "folder": "maya",
+      "kind": "release",
+      "enabled": true,
+      "access": "public",
+      "asset": "StudioToolbar-maya-{v}.zip",
+      "zipPrefix": "StudioToolbar-maya",
+      "versionFile": "scripts/studiotoolbar_maya.py",
+      "dcc": "maya"
+    },
+    {
+      "key": "houdini",
+      "label": "Houdini",
+      "repo": "javibravo-vfx/StudioToolbar-houdini",
+      "folder": "houdini",
+      "kind": "release",
+      "enabled": true,
+      "access": "public",
+      "asset": "StudioToolbar-houdini-{v}.zip",
+      "zipPrefix": "StudioToolbar-houdini",
+      "versionFile": "scripts/python/studiotoolbar_houdini.py",
+      "dcc": "houdini"
+    },
+    {
+      "key": "blender",
+      "label": "Blender",
+      "repo": "javibravo-vfx/StudioToolbar-blender",
+      "folder": "blender/studio_toolbar",
+      "kind": "release",
+      "enabled": true,
+      "access": "public",
+      "asset": "StudioToolbar-blender-{v}.zip",
+      "zipPrefix": "",
+      "versionFile": "__init__.py",
+      "dcc": "blender"
+    },
+    {
+      "key": "addon-max2all",
+      "label": "Max2ALL",
+      "repo": "javibravo-vfx/Max2ALL",
+      "folder": "max/tools/Max2ALL",
+      "kind": "zip",
+      "enabled": true,
+      "access": "private",
+      "plugin": "max",
+      "asset": "Max2ALL-v{v}.zip",
+      "about": "Copy / paste cameras, lights and objects to After Effects, Nuke, Fusion, Blender, Houdini"
+    },
+    {
+      "key": "addon-drivinglab",
+      "label": "DrivingLab",
+      "repo": "javibravo-vfx/StudioDriving-lab",
+      "folder": "max/tools/DrivingLab",
+      "kind": "zip",
+      "enabled": true,
+      "access": "private",
+      "plugin": "max",
+      "asset": "DrivingLab-v{v}.zip",
+      "about": "Car rig: wheels, body shake and road surfaces"
+    },
+    {
+      "key": "addon-studiooutliner",
+      "label": "Studio Outliner",
+      "repo": "javibravo-vfx/StudioOutliner-max",
+      "folder": "max/tools/StudioOutliner",
+      "kind": "zip",
+      "enabled": true,
+      "access": "private",
+      "plugin": "max",
+      "asset": "StudioOutliner-v{v}.zip",
+      "about": "Maya-style outliner for 3ds Max 2025–2027 (a plugin: copied to this PC's ApplicationPlugins)"
+    },
+    {
+      "key": "vfxexplorer",
+      "label": "VFX Explorer",
+      "repo": "javibravo-vfx/VFX-Explorer",
+      "folder": "VFXExplorer",
+      "kind": "release",
+      "enabled": true,
+      "access": "public",
+      "asset": "VFXExplorer_{v}_Windows_x64_Portable.zip",
+      "zipPrefix": "VFXExplorer",
+      "pc": true,
+      "exe": "VFXExplorer.exe"
+    },
+    {
+      "key": "photolitefast",
+      "label": "Photo Lite Fast",
+      "repo": "javibravo-vfx/PhotoLiteFast",
+      "folder": "PhotoLiteFast",
+      "kind": "release",
+      "enabled": true,
+      "access": "public",
+      "asset": "PhotoLiteFast_{v}_Windows_x64_Portable.zip",
+      "zipPrefix": "PhotoLiteFast",
+      "pc": true,
+      "exe": "PhotoLiteFast.exe"
+    },
+    {
+      "key": "3dlitefast",
+      "label": "3D Lite Fast",
+      "repo": "javibravo-vfx/3DLiteFast",
+      "folder": "3DLiteFast",
+      "kind": "release",
+      "enabled": true,
+      "access": "public",
+      "asset": "3DLiteFast-v{v}-win64.zip",
+      "zipPrefix": "3DLiteFast",
+      "pc": true,
+      "exe": "3DLiteFast.exe"
+    }
+  ]
+}

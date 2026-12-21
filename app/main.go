@@ -34,6 +34,7 @@ func main() {
 	sel := fs.String("select", "", "")
 	loadAppPaths()
 	loadPrivateAccess()
+	loadCachedCatalog()
 	cli := false
 	for _, a := range os.Args[1:] {
 		for _, f := range []string{"--update", "--install-local", "--status", "--version", "--zip", "-h", "--help", "-help"} {
@@ -65,6 +66,9 @@ func main() {
 		ar = currentAppsRoot()
 	}
 	cliApps = ar
+	if (*upd || *status || *inst) && os.Getenv("STINSTALLER_OFFLINE") == "" {
+		if next, err := fetchCatalog(Apps); err == nil { Apps = next }
+	}
 	switch {
 	case *ver:
 		fmt.Println(Version)
@@ -104,7 +108,7 @@ func pickApps(arg string, def []*App) ([]*App, error) {
 		}
 		a := findApp(k)
 		if a == nil {
-			return nil, fmt.Errorf("unknown app %q (known: shared, max, nuke, maya, houdini, blender, vfxexplorer, photolitefast, 3dlitefast)", k)
+			return nil, fmt.Errorf("unknown app %q (use --status to list known apps)", k)
 		}
 		out = append(out, a)
 	}
@@ -114,7 +118,7 @@ func pickApps(arg string, def []*App) ([]*App, error) {
 func cliUpdate(root, arg string) int {
 	var def []*App
 	for i := range Apps {
-		if installedOn(rootFor(&Apps[i], root, cliApps), &Apps[i]) != nil {
+		if !Apps[i].Disabled && installedOn(rootFor(&Apps[i], root, cliApps), &Apps[i]) != nil {
 			def = append(def, &Apps[i])
 		}
 	}
@@ -129,8 +133,9 @@ func cliUpdate(root, arg string) int {
 	}
 	code := 0
 	for _, a := range list {
+		if a.Disabled { fmt.Printf("%-13s retired; no downloads\n", a.Key); continue }
 		if a.Paid {
-			if installedOn(root, a) == nil {
+			if installedOn(rootFor(a, root, cliApps), a) == nil {
 				fmt.Printf("%-13s first install from ZIP\n", a.Key)
 				continue
 			}
@@ -174,7 +179,7 @@ func installRemoteCLI(a *App, r Remote, root string) (*Report, error) {
 func cliInstallLocal(root, arg string) int {
 	var def []*App
 	for i := range Apps {
-		if Apps[i].DCC != "" && installedOn(root, &Apps[i]) != nil {
+		if !Apps[i].Disabled && Apps[i].DCC != "" && installedOn(root, &Apps[i]) != nil {
 			def = append(def, &Apps[i])
 		}
 	}
@@ -186,6 +191,7 @@ func cliInstallLocal(root, arg string) int {
 	code := 0
 	env := defaultEnv()
 	for _, a := range list {
+		if a.Disabled { continue }
 		if a.PC {
 			if installedOn(cliApps, a) != nil {
 				fmt.Printf("%-8s already installed in %s\n", a.Key, appDir(cliApps, a))
@@ -273,7 +279,10 @@ func cliStatus(root string) int {
 			drive = in.Version
 		}
 		gh := ""
-		if a.Paid && (drive == "-" || !updateAccess.valid()) {
+		if a.Disabled {
+			if drive == "-" { continue }
+			gh = "retired"
+		} else if a.Paid && (drive == "-" || !updateAccess.valid()) {
 			gh = "from ZIP"
 		} else if r, err := available(a); err == nil {
 			gh = r.Version

@@ -28,7 +28,9 @@ jobs:
       - name: Tests
         run: go vet ./app && go test -v ./app
       - name: Private distribution tests
-        run: node --test distribution/worker/worker.test.mjs
+        run: |
+          node --test distribution/worker/worker.test.mjs
+          (cd distribution/repo && python3 -m unittest -v test_sync)
       - name: Version
         id: v
         run: echo "version=$(cat app/VERSION | tr -d '[:space:]')" >> "$GITHUB_OUTPUT"
