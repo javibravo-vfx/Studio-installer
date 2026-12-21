@@ -156,6 +156,7 @@ func installedOn(root string, a *App) *Installed {
 
 // available: what GitHub has for the app.
 func available(a *App) (Remote, error) {
+	if a.Disabled { return Remote{}, errors.New("retired from catalogue") }
 	if a.Paid {
 		return availablePrivate(a)
 	}
@@ -271,7 +272,7 @@ func identifyZip(p string) (string, string, bool) {
 	base := path.Base(p)
 	for i := range Apps {
 		a := &Apps[i]
-		if a.Asset == "" {
+		if a.Asset == "" || a.Plugin != "" || !strings.Contains(a.Asset, "{v}") {
 			continue
 		}
 		parts := strings.SplitN(a.Asset, "{v}", 2)
@@ -542,21 +543,27 @@ func extract(f *zip.File, dst string) error {
 
 // update downloads the latest version from GitHub and installs it.
 func update(root string, a *App, r Remote, progress progressFn) (*Report, error) {
+	if a.Disabled { return nil, errors.New("retired from catalogue") }
 	var dl func(d, t int64)
 	if progress != nil {
 		dl = func(d, t int64) { progress(int(d>>10), int(t>>10), "Downloading "+a.Label) }
 	}
+	var p string
+	var err error
 	if a.Paid {
 		in := installedOn(root, a)
-		if in == nil {
-			return nil, fmt.Errorf("%s: first install from ZIP", a.Label)
-		}
+		if in == nil { return nil, fmt.Errorf("%s: first install from ZIP", a.Label) }
 		if r.PrivateApp != a.Key || !isNewer(r.Version, in.Version) {
 			return nil, fmt.Errorf("%s: no newer authorized release", a.Label)
 		}
-		p, err := downloadPrivate(r, dl)
-		if err != nil { return nil, err }
-		defer os.Remove(p)
+		p, err = downloadPrivate(r, dl)
+	} else {
+		if r.PrivateApp != "" { return nil, errors.New("update channel changed; check again") }
+		p, err = download(r, dl)
+	}
+	if err != nil { return nil, err }
+	defer os.Remove(p)
+	if a.Plugin != "" {
 		info, err := identifyAddonZip(p)
 		if err != nil { return nil, err }
 		if addonApp(info).Key != a.Key || info.Version != r.Version {
@@ -570,11 +577,20 @@ func update(root string, a *App, r Remote, progress progressFn) (*Report, error)
 		}
 		return rep, err
 	}
-	p, err := download(r, dl)
-	if err != nil {
-		return nil, err
+	// Any new private portable app/toolbar still uses the existing ZIP
+	// installer, but require the expected main file before touching disk.
+	if a.Paid || a.PC {
+		required := a.VersionFile
+		if a.PC { required = a.Exe }
+		zr, e := zip.OpenReader(p)
+		if e != nil { return nil, e }
+		files,e := zipFiles(&zr.Reader,a.ZipPrefix)
+		zr.Close()
+		if e != nil { return nil,e }
+		found := false
+		for path := range files { if strings.EqualFold(path,required) { found=true; break } }
+		if !found { return nil,fmt.Errorf("%s: ZIP missing %s",a.Label,required) }
 	}
-	defer os.Remove(p)
 	return installZip(root, a, p, r.Version, progress)
 }
 

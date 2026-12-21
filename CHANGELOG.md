@@ -1,5 +1,13 @@
 # Changelog — Studio Installer
 
+## 0.6.2
+
+**Live app catalogue**
+- Studio Installer reads its app list and public/private update channels from Studio-Updates. Add, retire or change access to supported apps without publishing a new Installer.
+- New portable Windows apps and 3ds Max add-ons use the same ZIP packaging and rollback mechanisms; private first installation stays ZIP-only with authenticated updates.
+- Retired installations stay on disk, with local removal and backup controls; they never receive automatic updates.
+- Saved catalogue and built-in defaults keep public updates available if the catalogue service is offline. The app list scrolls as the collection grows.
+
 ## 0.6.1
 
 **Private add-on updates**

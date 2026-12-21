@@ -146,7 +146,7 @@ func availablePrivate(a *App) (Remote, error) {
 
 func downloadPrivate(r Remote, progress func(done, total int64)) (string, error) {
 	a := findApp(r.PrivateApp)
-	if a == nil || !a.Paid || !privateVersion.MatchString(r.Version) || r.Size <= 0 {
+	if a == nil || a.Disabled || !a.Paid || !privateVersion.MatchString(r.Version) || r.Size <= 0 {
 		return "", errors.New("invalid private download")
 	}
 	res, err := privateRequest(updateAccess, "/v1/download/"+r.PrivateApp+"/"+r.Version, true)

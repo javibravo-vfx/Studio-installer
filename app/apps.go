@@ -24,10 +24,11 @@ type App struct {
 	Exe                      string
 	Plugin                   string
 	Paid                     bool
+	Disabled                 bool // retired in the remote catalogue; keep its installation
 	About                    string
 }
 
-var Apps = []App{
+var defaultApps = []App{
 	{Key: "shared", Label: "Shared library", Repo: "javibravo-vfx/StudioToolbar-shared", Folder: "shared",
 		Kind: "branch", ZipPrefix: "*", KeepEdited: []string{"lookdev/"}},
 	{Key: "max", Label: "3ds Max", Repo: "javibravo-vfx/StudioToolbar-max", Folder: "max", Kind: "release",
@@ -42,11 +43,11 @@ var Apps = []App{
 		Asset: "StudioToolbar-blender-{v}.zip", ZipPrefix: "", VersionFile: "__init__.py", DCC: "blender"},
 	// 3ds Max · plugins (Key "addon-<folder>": the same key an add-on ZIP installs as)
 	{Key: "addon-max2all", Label: "Max2ALL", Repo: "javibravo-vfx/Max2ALL", Folder: "max/tools/Max2ALL", Kind: "zip",
-		Plugin: "max", Paid: true, About: "Copy / paste cameras, lights and objects to After Effects, Nuke, Fusion, Blender, Houdini"},
+		Asset: "Max2ALL-v{v}.zip", Plugin: "max", Paid: true, About: "Copy / paste cameras, lights and objects to After Effects, Nuke, Fusion, Blender, Houdini"},
 	{Key: "addon-drivinglab", Label: "DrivingLab", Repo: "javibravo-vfx/StudioDriving-lab", Folder: "max/tools/DrivingLab", Kind: "zip",
-		Plugin: "max", Paid: true, About: "Car rig: wheels, body shake and road surfaces"},
+		Asset: "DrivingLab-v{v}.zip", Plugin: "max", Paid: true, About: "Car rig: wheels, body shake and road surfaces"},
 	{Key: "addon-studiooutliner", Label: "Studio Outliner", Repo: "javibravo-vfx/StudioOutliner-max", Folder: "max/tools/StudioOutliner", Kind: "zip",
-		Plugin: "max", Paid: true, About: "Maya-style outliner for 3ds Max 2025–2027 (a plugin: copied to this PC's ApplicationPlugins)"},
+		Asset: "StudioOutliner-v{v}.zip", Plugin: "max", Paid: true, About: "Maya-style outliner for 3ds Max 2025–2027 (a plugin: copied to this PC's ApplicationPlugins)"},
 	{Key: "vfxexplorer", Label: "VFX Explorer", Repo: "javibravo-vfx/VFX-Explorer", Folder: "VFXExplorer", Kind: "release",
 		Asset: "VFXExplorer_{v}_Windows_x64_Portable.zip", ZipPrefix: "VFXExplorer", PC: true, Exe: "VFXExplorer.exe"},
 	{Key: "photolitefast", Label: "Photo Lite Fast", Repo: "javibravo-vfx/PhotoLiteFast", Folder: "PhotoLiteFast", Kind: "release",
@@ -54,6 +55,8 @@ var Apps = []App{
 	{Key: "3dlitefast", Label: "3D Lite Fast", Repo: "javibravo-vfx/3DLiteFast", Folder: "3DLiteFast", Kind: "release",
 		Asset: "3DLiteFast-v{v}-win64.zip", ZipPrefix: "3DLiteFast", PC: true, Exe: "3DLiteFast.exe"},
 }
+
+var Apps = append([]App(nil), defaultApps...)
 
 func findApp(key string) *App {
 	for i := range Apps {
