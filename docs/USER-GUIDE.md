@@ -2,7 +2,7 @@
 
 ## App catalogue (0.6.2 and later)
 
-The installed app list is refreshed when Studio Installer checks for updates. The owner manages the catalogue in the private Studio-Updates repository's `apps.json`. Public apps use their GitHub releases; a private app needs an initial ZIP installation and authorized update access (Settings). No GitHub login is required. Retired apps remain installed but receive no updates; the last known inventory is kept when the service is offline. See [distribution setup](../distribution/README.md).
+The installed app list is refreshed when Studio Installer checks for updates. The owner manages the catalogue in the private Studio-Updates repository's `apps.json`. Public apps use their GitHub releases; a private app installs and updates directly when this PC has private update access (gear menu › Import private update access…); without it, it installs from its ZIP. No GitHub login is required. Retired apps remain installed but receive no updates; the last known inventory is kept when the service is offline. See [distribution setup](../distribution/README.md).
 
 ## Native 3ds Max plug-ins on this PC (0.6.3+)
 

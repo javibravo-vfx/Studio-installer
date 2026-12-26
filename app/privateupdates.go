@@ -41,6 +41,12 @@ func (c privateAccess) valid() bool {
 		(u.Path == "" || u.Path == "/") && privateKey.MatchString(c.Key)
 }
 
+// needsZip: a private app that isn't here can only come from its ZIP — unless this PC has an access
+// key: then it installs directly, like a public one (the service decides what the key may download).
+func needsZip(a *App, installed bool) bool {
+	return a.Paid && !installed && !updateAccess.valid()
+}
+
 func accessPath() string {
 	return filepath.Join(filepath.Dir(settingsPath), "update-access.dat")
 }

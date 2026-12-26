@@ -52,8 +52,26 @@ func TestPrivateUpdate(t *testing.T) {
 	if err := checkPrivateAccess(updateAccess); err != nil { t.Fatal(err) }
 	r, err := available(a)
 	if err != nil || r.Version != "2.7.2" || r.PrivateApp != a.Key { t.Fatal(r,err) }
-	if _, err = update(root,a,r,nil); err == nil || downloads != 0 {
-		t.Fatal("first installation via authenticated update must still be refused")
+	// Without an access key the first installation is the ZIP; nothing is requested.
+	withKey := updateAccess
+	updateAccess = privateAccess{}
+	if _, err = update(root,a,r,nil); err == nil || downloads != 0 || installedOn(root,a) != nil {
+		t.Fatal("first installation without access must be refused")
+	}
+	// A key the service rejects installs nothing.
+	updateAccess = privateAccess{URL:s.URL, Key:strings.Repeat("c",48)}
+	if _, err = update(root,a,r,nil); err == nil || installedOn(root,a) != nil {
+		t.Fatal("first installation with a rejected key must fail")
+	}
+	// With it: installs directly, and again after the plugin was removed.
+	updateAccess = withKey
+	fresh := t.TempDir()
+	for i := 0; i < 2; i++ {
+		rep, err := update(fresh,a,r,nil)
+		if err != nil || rep.Version != "2.7.2" || rep.Previous != "" { t.Fatal(rep,err) }
+		if read(filepath.Join(appDir(fresh,a),"DrivingLab.ms")) != "-- new\n" { t.Fatal("not installed") }
+		if _, err = update(fresh,a,r,nil); err == nil { t.Fatal("same version installed twice") }
+		if err = os.RemoveAll(appDir(fresh,a)); err != nil { t.Fatal(err) }
 	}
 	if _, _, err = installAddonZip(root, old, nil); err != nil { t.Fatal(err) }
 	p := filepath.Join(appDir(root,a),"my_notes.txt")

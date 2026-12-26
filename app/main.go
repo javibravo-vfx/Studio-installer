@@ -135,8 +135,8 @@ func cliUpdate(root, arg string) int {
 	for _, a := range list {
 		if a.Disabled { fmt.Printf("%-13s retired; no downloads\n", a.Key); continue }
 		if a.Paid {
-			if installedOn(rootFor(a, root, cliApps), a) == nil {
-				fmt.Printf("%-13s first install from ZIP\n", a.Key)
+			if needsZip(a, installedOn(rootFor(a, root, cliApps), a) != nil) {
+				fmt.Printf("%-13s install from ZIP (no private update access here)\n", a.Key)
 				continue
 			}
 			if !updateAccess.valid() {
@@ -282,7 +282,7 @@ func cliStatus(root string) int {
 		if a.Disabled {
 			if drive == "-" { continue }
 			gh = "retired"
-		} else if a.Paid && (drive == "-" || !updateAccess.valid()) {
+		} else if a.Paid && !updateAccess.valid() {
 			gh = "from ZIP"
 		} else if r, err := available(a); err == nil {
 			gh = r.Version

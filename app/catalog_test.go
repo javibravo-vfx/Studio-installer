@@ -111,7 +111,12 @@ func TestPrivatePortableAppUpdate(t *testing.T) {
 	privateHTTP=s.Client()
 	updateAccess=privateAccess{URL:s.URL,Key:key}
 	r,err:=available(a);if err!=nil {t.Fatal(err)}
-	if _,err=update(root,a,r,nil);err==nil {t.Fatal("private first install permitted")}
+	updateAccess=privateAccess{}
+	if _,err=update(root,a,r,nil);err==nil {t.Fatal("private first install permitted without access")}
+	updateAccess=privateAccess{URL:s.URL,Key:key}
+	fresh:=t.TempDir()
+	if _,err=update(fresh,a,r,nil);err!=nil {t.Fatal(err)}
+	if read(filepath.Join(appDir(fresh,a),a.Exe))!="new" {t.Fatal("first install with access failed")}
 	if _,err=installZip(root,a,old,"1.0.0",nil);err!=nil {t.Fatal(err)}
 	if _,err=update(root,a,r,nil);err!=nil {t.Fatal(err)}
 	if read(filepath.Join(appDir(root,a),a.Exe))!="new" {t.Fatal("wrong file")}

@@ -181,7 +181,7 @@ func refreshLocal() {
 				}
 			}
 		}
-		if r.app.Disabled || (r.app.Paid && r.inst == nil) { r.remote, r.checked = nil, false } else if r.app.Paid && !newer(r) { r.checked = false }
+		if r.app.Disabled || needsZip(r.app, r.inst != nil) { r.remote, r.checked = nil, false } else if r.app.Paid && r.inst != nil && !newer(r) { r.checked = false }
 		r.found = nil
 		if r.app.Plugin != "" && r.inst == nil {
 			r.found = findPlugin(ui.root, ui.env, r.app)
@@ -211,7 +211,10 @@ func checkedRows(localOnly bool) []*row {
 }
 
 func canTick(r *row) bool {
-	return !r.app.Disabled && (!r.app.Paid || (r.inst != nil && (r.app.PC || r.app.DCC != "" || newer(r))))
+	if r.app.Disabled { return false }
+	if !r.app.Paid { return true }
+	if r.inst == nil { return r.remote != nil && !needsZip(r.app, false) }
+	return r.app.PC || r.app.DCC != "" || newer(r)
 }
 func newer(r *row) bool {
 	return !r.app.Disabled && r.remote != nil && r.inst != nil && isNewer(r.remote.Version, r.inst.Version)
@@ -300,7 +303,7 @@ func pcSummary(r *row) (string, uintptr) {
 func ghText(r *row) (string, uintptr) {
 	if r.app.Disabled { return "Retired", cDim }
 	if r.app.Paid {
-		if r.inst == nil { return "Install from ZIP…", cAccent }
+		if needsZip(r.app, r.inst != nil) { return "Install from ZIP…", cAccent }
 		if !updateAccess.valid() { return "Set update access…", cDim }
 		if r.rerr != "" { return "can't check", cWarn }
 	}
@@ -340,8 +343,8 @@ func checkGitHub() {
 		var wg sync.WaitGroup
 		for i := range res.apps {
 			a := &res.apps[i]
-			if a.Disabled || (a.Paid && (!updateAccess.valid() || installedOn(rootOf(a), a) == nil)) {
-				continue // retired or initial private install
+			if a.Disabled || (a.Paid && !updateAccess.valid()) {
+				continue // retired, or private without an access key
 			}
 			wg.Add(1)
 			go func(a *App) {
@@ -472,10 +475,26 @@ func installRemote(a *App, r Remote, drive, apps string, progress progressFn) (*
 func updateDrive() {
 	var list []*row
 	for _, r := range withShared(checkedRows(false)) {
-		if !r.app.Disabled && r.remote != nil && (!r.app.Paid || newer(r)) {
+		if !r.app.Disabled && r.remote != nil && (!r.app.Paid || r.inst == nil || newer(r)) {
 			list = append(list, r)
 		}
 	}
+	updateRows(list)
+}
+
+// updateSelected: Install / Update in a plugin's details — only that one, ticked or not.
+func updateSelected() {
+	if r := current(); !ui.busy && r != nil && canGet(r) {
+		updateRows([]*row{r})
+	}
+}
+
+// canGet: there is something to download for it (not installed yet, or a newer version).
+func canGet(r *row) bool {
+	return !r.app.Disabled && r.remote != nil && (r.inst == nil || newer(r))
+}
+
+func updateRows(list []*row) {
 	if len(list) == 0 {
 		return
 	}
@@ -1152,8 +1171,10 @@ func removePlugin() {
 		return
 	}
 	dir := appDir(ui.root, r.app)
+	back := "Its ZIP brings it back."
+	if r.remote != nil { back = "Install brings it back." }
 	if !ask(ui.hwnd, "Remove "+r.app.Label, "Take "+r.app.Label+" off the drive?\n\n"+dir+"\n\nEvery PC loses it from TOOLS ▾. "+
-		"Its ZIP brings it back.") {
+		back) {
 		return
 	}
 	if err := os.RemoveAll(dir); err != nil {
@@ -1255,6 +1276,8 @@ func act(a string) {
 		ui.listScroll = imin(ui.listMax,ui.listScroll+ui.listRect.h())
 	case a == "update":
 		updateDrive()
+	case a == "getone":
+		updateSelected()
 	case a == "local":
 		installLocal()
 	case a == "unlocal":
@@ -1606,13 +1629,15 @@ func paintPluginDetails(dc uintptr, r *row, box rect) {
 				"Make it a plugin: it moves to its own folder with an addon.json (max\\tools) and shows in the toolbar's TOOLS ▾")
 		} else if f.OnPC {
 			lines = append(lines, "On this PC: "+r.app.Label+" "+f.Version+", installed by its own installer ("+f.Where+"). "+
-				"To have it on the drive for every PC (and in TOOLS ▾), Install from ZIP…")
+				"To have it on the drive for every PC (and in TOOLS ▾), install it here")
 		}
 	}
 	if r.app.Disabled {
 		lines = append(lines,"Retired from the catalogue. Installed files are left intact.")
-	} else if r.app.Paid {
-		lines = append(lines, "First install from ZIP. After configuring private update access in Settings, newer versions appear in the Update column.")
+	} else if r.app.Paid && !updateAccess.valid() {
+		lines = append(lines, "Install it from its ZIP. With private update access (gear menu › Import private update access…) it installs and updates from here, without the ZIP.")
+	} else if r.app.Paid && r.rerr != "" {
+		lines = append(lines, "Can't check: "+r.rerr)
 	}
 	for _, l := range lines {
 		y += textWrap(dc, R(x, y, w, S(400)), l, cMuted, fontUI, true) + S(3)
@@ -1634,7 +1659,14 @@ func paintPluginDetails(dc uintptr, r *row, box rect) {
 	if r.found != nil && len(r.found.Files) > 0 {
 		btn("adopt", "Make it a plugin", "Moves "+r.app.Label+"'s files to "+appDir(ui.root, r.app)+" with an addon.json (nothing deleted)", !ui.busy, true)
 	}
-	btn("pluginzip", zl, "Pick "+r.app.Label+"'s ZIP: it goes to "+appDir(ui.root, r.app)+" and shows in the toolbar's TOOLS ▾", !ui.busy, r.inst == nil)
+	if canGet(r) {
+		gl := "Install " + r.remote.Version
+		if r.inst != nil {
+			gl = "Update to " + r.remote.Version
+		}
+		btn("getone", gl, "Downloads "+r.app.Label+" "+r.remote.Version+" to "+appDir(ui.root, r.app), !ui.busy, true)
+	}
+	btn("pluginzip", zl, "Pick "+r.app.Label+"'s ZIP: it goes to "+appDir(ui.root, r.app)+" and shows in the toolbar's TOOLS ▾", !ui.busy, r.inst == nil && !canGet(r))
 	btn("plugfolder", "Open folder", appDir(ui.root, r.app), r.inst != nil, false)
 	btn("pluginrm", "Remove…", "Takes it off the drive (every PC loses it from TOOLS ▾)", !ui.busy && r.inst != nil, false)
 	y += S(42)
@@ -1734,7 +1766,7 @@ func paintDetails(dc uintptr, r *row, box rect) {
 		lines = append(lines, "Not on the drive yet")
 	}
 	if r.app.Disabled { lines = append(lines,"Retired from the catalogue. Installed files are left intact.")
-	} else if r.app.Paid { lines = append(lines,"First install from ZIP. Updates need private update access.") }
+	} else if r.app.Paid && !updateAccess.valid() { lines = append(lines,"Install it from its ZIP, or import private update access (gear menu).") }
 	if b := backupInfo(rootOf(r.app), r.app); b != nil {
 		lines = append(lines, "Rollback available: back to "+orDash(b.From))
 	}

@@ -13,7 +13,7 @@ package main
 //	Exe:            its exe (version read from it, Start menu shortcut, "open")
 //	Plugin:         a plugin / script package of a program ("max"): <root>\scripts\<dcc>\<name>, with an addon.json;
 //	                shown in that program's section (3ds Max), installed in max\tools and listed by its toolbar's TOOLS ▾
-//	Paid:           sold apart: first install from ZIP; updates via private distribution service
+//	Paid:           sold apart: installs / updates via the private distribution service with an access key, else from its ZIP
 type App struct {
 	Key, Label, Repo, Folder string
 	Kind, Asset, ZipPrefix   string

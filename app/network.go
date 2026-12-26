@@ -552,8 +552,8 @@ func update(root string, a *App, r Remote, progress progressFn) (*Report, error)
 	var err error
 	if a.Paid {
 		in := installedOn(root, a)
-		if in == nil { return nil, fmt.Errorf("%s: first install from ZIP", a.Label) }
-		if r.PrivateApp != a.Key || !isNewer(r.Version, in.Version) {
+		if needsZip(a, in != nil) { return nil, fmt.Errorf("%s: install from ZIP, or import private update access", a.Label) }
+		if r.PrivateApp != a.Key || (in != nil && !isNewer(r.Version, in.Version)) {
 			return nil, fmt.Errorf("%s: no newer authorized release", a.Label)
 		}
 		p, err = downloadPrivate(r, dl)

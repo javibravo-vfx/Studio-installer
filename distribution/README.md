@@ -1,8 +1,8 @@
 # App catalogue and private updates — setup
 
-The existing public updater remains available. Studio Installer 0.6.2+ reads the catalogue from the HTTPS service; the built-in and last-known app lists are its offline fallback. Paid add-ons stay ZIP-first; the
-same **Update** button now installs newer authenticated releases for an add-on
-already present in `max/tools`. No GitHub login or PAT is needed on the PC.
+The existing public updater remains available. Studio Installer 0.6.2+ reads the catalogue from the HTTPS service; the built-in and last-known app lists are its offline fallback. Private apps
+install and update with the same buttons as public ones on a PC with an access
+key (0.6.4+); without a key they install from their ZIP. No GitHub login or PAT is needed on the PC.
 
 The service uses one access key for the owner; it is not bundled with the exe.
 Gumroad license validation can replace/extend the authorization function later.
@@ -68,7 +68,8 @@ For automated deployments/testing, environment variables
 `STUDIO_UPDATES_URL` and `STUDIO_UPDATES_KEY` can instead be provided locally.
 
 An already-installed add-on is automatically ticked when a newer version is
-available. First installation remains manual via ZIP. The normal updater
+available. A private app that is not installed shows its
+version and an **Install** button; it is not ticked by itself. The installer
 validates the download size and SHA-256, confirms the add-on manifest identity
 and version, and uses the existing ZIP install/backup/rollback. Native
 packages such as Studio Outliner are mirrored to the current PC when Max is

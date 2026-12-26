@@ -1,5 +1,13 @@
 # Changelog — Studio Installer
 
+## 0.6.4
+
+**Private apps install directly with an access key**
+- With private update access on this PC (gear menu), Max2ALL, DrivingLab, Studio Outliner and any other private app show
+  their latest version and install from the window, also after removing them: no ZIP needed. Without it, still from the ZIP.
+- **Install** / **Update to** button in every 3ds Max plugin's details, public ones too.
+- Command line: `--update --apps addon-studiooutliner` also does the first installation when there is access.
+
 ## 0.6.3
 
 **Native 3ds Max plug-ins: per-version selection**
