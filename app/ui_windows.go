@@ -181,7 +181,7 @@ func refreshLocal() {
 				}
 			}
 		}
-		if r.app.Disabled || needsZip(r.app, r.inst != nil) { r.remote, r.checked = nil, false } else if r.app.Paid && r.inst != nil && !newer(r) { r.checked = false }
+		if r.app.Disabled || needsZip(r.app, r.inst != nil) { r.remote, r.checked = nil, false }
 		r.found = nil
 		if r.app.Plugin != "" && r.inst == nil {
 			r.found = findPlugin(ui.root, ui.env, r.app)
@@ -210,12 +210,29 @@ func checkedRows(localOnly bool) []*row {
 	return out
 }
 
+// canTick: every row has its box; it is off only when nothing can be done with it here (a private app
+// that needs its ZIP, or a retired one).
 func canTick(r *row) bool {
-	if r.app.Disabled { return false }
-	if !r.app.Paid { return true }
-	if r.inst == nil { return r.remote != nil && !needsZip(r.app, false) }
-	return r.app.PC || r.app.DCC != "" || newer(r)
+	return !r.app.Disabled && !(r.app.Paid && !updateAccess.valid() && r.app.Plugin != "") && !needsZip(r.app, r.inst != nil)
 }
+
+func canRollback(r *row) bool {
+	if r == nil || r.inst == nil { return false }
+	b := backupInfo(rootOf(r.app), r.app)
+	return b != nil && b.From != r.inst.Version // a reinstall leaves nothing to go back to
+}
+
+// toolPC: where a script tool of 3ds Max works on this PC — the versions with the toolbar, which loads it.
+func toolPC() (string, uintptr) {
+	var on []string
+	for _, t := range ui.targets["max"] {
+		if t.State == "installed" { on = append(on, t.Label) }
+	}
+	if len(on) > 0 { return "✓  " + strings.Join(on, "  "), cOK }
+	if len(ui.targets["max"]) == 0 { return "not on this PC", cDim }
+	return "needs the 3ds Max toolbar", cWarn
+}
+
 func newer(r *row) bool {
 	return !r.app.Disabled && r.remote != nil && r.inst != nil && isNewer(r.remote.Version, r.inst.Version)
 }
@@ -242,12 +259,12 @@ func pcSummary(r *row) (string, uintptr) {
 		}
 		if r.native {
 			if r.nativeExternal{return "installed by hand",cWarn}
-			if len(r.nativeActive)>0{return "✓  "+strings.Join(r.nativeActive," "),cOK}
+			if len(r.nativeActive)>0{return "✓  "+strings.Join(r.nativeActive,"  "),cOK}
 			if len(r.nativeYears)==0{return "no compatible Max",cDim}
 			for _,year:=range r.nativeYears{if !hookSkipped(r.app.Key,year){return "choose Max versions",cWarn}}
 			return "all versions unticked",cDim
 		}
-		return "read from the drive", cDim
+		return toolPC()
 	}
 	if r.app.PC {
 		if r.inst == nil {
@@ -1517,15 +1534,15 @@ func paint(dc uintptr, w, h int) {
 			if !isDir(ui.root) {
 				dc2 = cErr
 			}
-			group("Studio Toolbars", ui.root, "root",
+			group("Studio Toolbars", "Studio drive  "+ui.root, "root",
 				"The studio drive: the toolbars live here for everyone (every PC reads them from here) — click to pick another folder",
 				dc2, []string{"ON THE DRIVE", "LATEST", "THIS PC"})
 		} else if groupStart && appGroup(r.app) == 1 {
-			group("3ds Max plugins", filepath.Join(ui.root, filepath.FromSlash(maxTools)), "plugdir",
-				"Plugins for 3ds Max, in max\\tools (TOOLS ▾ of the toolbar, by kind of work) — click to open the folder. Your own scripts: scripts\\max (SCRIPTS ▾)",
+			group("Tools for 3ds Max", "no folder to choose — 3ds Max finds them by itself", "plugdir",
+				"Kept in the studio drive, max\\tools — click to open it. Your own scripts go in scripts\\max (SCRIPTS ▾)",
 				cMuted, []string{"ON THE DRIVE", "LATEST", "THIS PC"})
 		} else if groupStart && appGroup(r.app) == 2 {
-			group("Apps", ui.appsRoot, "approot",
+			group("Apps", "This PC  "+ui.appsRoot, "approot",
 				"Where new apps are installed on this PC — click to pick another folder. An app you already have elsewhere: select it and Locate…",
 				cMuted, []string{"ON THIS PC", "LATEST", ""})
 		}
@@ -1541,6 +1558,11 @@ func paint(dc uintptr, w, h int) {
 		if canTick(r) {
 			addHit(R(0, ry, cols[1]-S(4), rowH), fmt.Sprintf("chk:%d", i), "Tick it for the buttons below", !ui.busy)
 			checkbox(dc, cb, r.checked)
+		} else {
+			tip := "Needs its ZIP, or private update access (gear menu)"
+			if r.app.Disabled { tip = "Retired from the catalogue: no more downloads" }
+			addHit(R(0, ry, cols[1]-S(4), rowH), fmt.Sprintf("row:%d", i), tip, true)
+			roundBox(dc, cb, int64(cBg), int64(cLine), 3)
 		}
 		text(dc, R(cols[1], ry, cols[2]-cols[1]-S(8), rowH), r.app.Label, cFg, fontBold, dtLeft)
 		dv, dc2 := "—", cDim
@@ -1605,7 +1627,7 @@ func paint(dc uintptr, w, h int) {
 		{"update", label, "Downloads the ticked ones: toolbars and plugins to the studio drive, apps to this PC", idle && len(list) > 0, len(kinds) == 0 || kinds[0] != jobReinstall},
 		{"local", "Hook on this PC", "Hooks the ticked toolbars into their programs on this PC (done by itself the first time they are installed)", idle && nHook > 0, false},
 		{"unlocal", "Uninstall from this PC…", "Takes the ticked ones out of this PC (the drive is not touched; the apps' data stays)", idle && nHere > 0, false},
-		{"rollback", "Rollback…", "Puts back the version before the last update (selected one)", idle && cur != nil && cur.inst != nil && backupInfo(rootOf(cur.app), cur.app) != nil, false},
+		{"rollback", "Rollback…", "Puts back the version before the last update (selected one)", idle && canRollback(cur), false},
 	} {
 		wd := bw(b.l)
 		button(dc, R(x, ay, wd, S(34)), b.a, b.l, b.tip, b.en, b.prim)
@@ -1659,7 +1681,7 @@ func paintPluginDetails(dc uintptr, r *row, box rect) {
 	if r.app.About != "" {
 		y += textWrap(dc, R(x, y, w, S(200)), r.app.About, cMuted, fontUI, true) + S(6)
 	}
-	lines := []string{"Drive  " + appDir(ui.root, r.app)}
+	lines := []string{"Studio drive  " + appDir(ui.root, r.app)}
 	if r.inst != nil {
 		s := "Installed " + r.inst.Version
 		if r.inst.Date != "" {
@@ -1724,9 +1746,11 @@ func paintPluginDetails(dc uintptr, r *row, box rect) {
 			textWrap(dc,R(x,y,w,S(100)),"No compatible 3ds Max versions detected on this PC.",cDim,fontUI,true)
 			return
 		}
-		y+=textWrap(dc,R(x,y,w,S(100)),"Choose the Max versions for this plugin. Close Max before changing them.",cDim,fontSmall,true)+S(6)
+		y+=textWrap(dc,R(x,y,w,S(100)),"Tick the 3ds Max versions that load it. Close Max before changing them.",cDim,fontSmall,true)+S(6)
+		pending:=false
 		for _,year:=range r.nativeYears{
 			skip:=hookSkipped(r.app.Key,year)
+			if !r.nativeManual[year] && containsNativeYear(r.nativeActive,year)==skip{pending=true}
 			checkbox(dc,R(x,y+S(2),S(16),S(16)),!skip)
 			addHit(R(x-S(2),y,w,S(23)),"pluginyear:"+year,"Install or remove this plugin for Max "+year+" only",!ui.busy)
 			s,c:="not installed",cDim
@@ -1740,13 +1764,22 @@ func paintPluginDetails(dc uintptr, r *row, box rect) {
 		}
 		y+=S(5)
 		if r.inst!=nil {
-			button(dc,R(x,y,imin(w,S(175)),S(28)),"pluginapply","Apply selection","Apply only this plugin to the chosen Max versions",!ui.busy,false)
+			if pending { // a tick applies by itself; this is for when it couldn't (Max was open)
+				button(dc,R(x,y,imin(w,S(175)),S(28)),"pluginapply","Apply to 3ds Max","Close 3ds Max first: copies it for the ticked versions, takes it out of the others",!ui.busy,true)
+				y+=S(38)
+			}
+			textWrap(dc,R(x,y,w,S(200)),"Native plugin, copied to "+filepath.Join(maxPackagesDir(ui.env),filepath.Base(r.app.Folder))+
+				"\n3ds Max loads it from there when it starts. Nothing goes in Max's own plugins folder (Program Files).",cDim,fontSmall,true)
 		} else {
 			text(dc,R(x,y,w,S(24)),"Selection saved for the first installation",cDim,fontSmall,dtLeft)
 		}
 		return
 	} else if r.inst != nil {
-		pt = "Nothing to install here — the toolbar reads it from the drive (TOOLS ▾)"
+		if pc == cOK {
+			pt += "\nThe Studio Toolbar loads it from the studio drive: in 3ds Max, TOOLS ▾. Nothing is copied to this PC."
+		} else {
+			pt = "It opens from the Studio Toolbar's TOOLS ▾ in 3ds Max — hook the 3ds Max toolbar on this PC to have it."
+		}
 	}
 	textWrap(dc, R(x, y, w, S(200)), pt, pc, fontUI, true)
 }
@@ -1783,7 +1816,7 @@ func paintDetails(dc uintptr, r *row, box rect) {
 		text(dc, rr, r.app.Repo, rc, fontUI, dtLeft)
 		y += S(22)
 	}
-	lines := []string{"Drive  " + appDir(ui.root, r.app)}
+	lines := []string{"Studio drive  " + appDir(ui.root, r.app)}
 	if r.app.PC {
 		lines = []string{"Folder  " + appDir(rootOf(r.app), r.app)}
 		if appPaths[r.app.Key] != "" {

@@ -15,7 +15,7 @@ func TestJobs(t *testing.T) {
 		want jobKind
 	}{
 		{pub, nil, r1, jobInstall}, {paid, nil, r1, jobInstall}, {pub, in, r2, jobUpdate}, {paid, in, r2, jobUpdate},
-		{pub, in, r1, jobReinstall}, {paid, in, r1, jobNone}, {pub, nil, nil, jobNone},
+		{pub, in, r1, jobReinstall}, {paid, in, r1, jobReinstall}, {pub, &Installed{Version: "2.0.0"}, r1, jobNone}, {pub, nil, nil, jobNone},
 		{&App{Disabled: true}, nil, r1, jobNone},
 	} {
 		if g := jobOf(c.a, c.in, c.r); g != c.want {

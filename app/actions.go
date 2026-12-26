@@ -15,7 +15,7 @@ const (
 	jobNone      jobKind = iota // nothing to download
 	jobInstall                  // not here yet
 	jobUpdate                   // a newer version
-	jobReinstall                // the same version (public apps)
+	jobReinstall                // the same version
 )
 
 func jobOf(a *App, in *Installed, r *Remote) jobKind {
@@ -26,8 +26,8 @@ func jobOf(a *App, in *Installed, r *Remote) jobKind {
 		return jobInstall
 	case isNewer(r.Version, in.Version):
 		return jobUpdate
-	case a.Paid:
-		return jobNone
+	case isNewer(in.Version, r.Version):
+		return jobNone // what is here is newer than what is published
 	}
 	return jobReinstall
 }

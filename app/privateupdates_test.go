@@ -70,7 +70,10 @@ func TestPrivateUpdate(t *testing.T) {
 		rep, err := update(fresh,a,r,nil)
 		if err != nil || rep.Version != "2.7.2" || rep.Previous != "" { t.Fatal(rep,err) }
 		if read(filepath.Join(appDir(fresh,a),"DrivingLab.ms")) != "-- new\n" { t.Fatal("not installed") }
-		if _, err = update(fresh,a,r,nil); err == nil { t.Fatal("same version installed twice") }
+		if rep, err = update(fresh,a,r,nil); err != nil || rep.Previous != "2.7.2" { t.Fatal("reinstall", rep, err) }
+		older := r
+		older.Version = "2.7.1"
+		if _, err = update(fresh,a,older,nil); err == nil { t.Fatal("downgraded") }
 		if err = os.RemoveAll(appDir(fresh,a)); err != nil { t.Fatal(err) }
 	}
 	if _, _, err = installAddonZip(root, old, nil); err != nil { t.Fatal(err) }

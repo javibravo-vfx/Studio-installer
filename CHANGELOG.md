@@ -1,5 +1,16 @@
 # Changelog — Studio Installer
 
+## 0.6.6
+
+**Clearer list**
+- Every row has its box. It is greyed out only when there is nothing to do with it on this PC (a private app without its key).
+- "3ds Max plugins" is now **Tools for 3ds Max**, with no path next to it: there is no folder to choose, least of all Max's own
+  `plugins`. The other two say what their folder is: *Studio drive* and *This PC*.
+- A native plugin's details say where it is copied (`%APPDATA%\Autodesk\ApplicationPlugins`) and that Max's folder isn't touched.
+- THIS PC shows the 3ds Max versions for every tool, also the ones the toolbar loads from the drive.
+- Ticking a Max version applies by itself; the Apply button shows only when that couldn't be done (Max was open).
+- Private apps can be reinstalled too, and a version newer than the published one is never replaced by it.
+
 ## 0.6.5
 
 **Every button says what it does**
