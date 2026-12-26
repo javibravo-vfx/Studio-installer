@@ -1,5 +1,19 @@
 # Changelog — Studio Installer
 
+## 0.6.5
+
+**Every button says what it does**
+- The main button follows what is ticked: **Install** (not here yet), **Update** (newer version), **Install + update** (both) or
+  **Reinstall** (up to date). With something to install or update, the ticked ones already up to date are left alone.
+- **Hook on this PC** (was Install on this PC) is only for toolbars; apps install with Install. It and Uninstall are
+  enabled only when there is something to hook or take out.
+- Every app's details have their own **Install x.y** / **Update to x.y**, not only 3ds Max plugins.
+- One name for the manual way: **Install from ZIP…** / **Update from ZIP…** (some places said Install from a file…).
+- The status line tells installed from updated; the UPDATE column is now LATEST; apps no longer say "Not on the drive".
+- *Install from ZIP…* and *Set update access…* in the list are links that do that.
+- Removing a plugin also clears its rollback, which could only bring back part of it. A plugin taken off the drive but still on
+  this PC shows as such.
+
 ## 0.6.4
 
 **Private apps install directly with an access key**

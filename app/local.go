@@ -936,7 +936,7 @@ func localInstall(root, dcc string, env Env) ([]Done, error) {
 					done = append(done, Done{t.Label, "pointed " + filepath.Base(t.Path) + " to this drive"})
 					continue
 				}
-				return done, fmt.Errorf("3ds Max %s: %s loads a toolbar from another folder — delete it, then Install on this PC", t.Label, t.Path)
+				return done, fmt.Errorf("3ds Max %s: %s loads a toolbar from another folder — delete it, then Hook on this PC", t.Label, t.Path)
 			}
 			if err := writeText(t.Path, text); err != nil {
 				return done, err

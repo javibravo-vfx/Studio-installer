@@ -435,7 +435,7 @@ func openFile(h uintptr, title, filter, dir string, multi bool) []string {
 
 // pickZips: release ZIPs, filtered by pattern first (e.g. VFXExplorer_*_Windows_x64_Portable.zip).
 func pickZips(h uintptr, dir, label, pattern string) []string {
-	return openFile(h, "Install from a file", label+"\x00"+pattern+"\x00ZIP (*.zip)\x00*.zip\x00", dir, false)
+	return openFile(h, "Install from ZIP", label+"\x00"+pattern+"\x00ZIP (*.zip)\x00*.zip\x00", dir, false)
 }
 
 // pickExe: one file, the exe named name.

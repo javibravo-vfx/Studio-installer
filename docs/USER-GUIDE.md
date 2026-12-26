@@ -28,26 +28,27 @@ Updating the drive updates every PC: each program picks up the new version the n
 ## The window
 
 - **On the drive / On this PC** — the version installed (`—` if it isn't).
-- **GitHub** — the latest release; `↑ 2.23.0` when it is newer. Newer ones come ticked.
+- **Latest** — the latest release; `↑ 2.23.0` when it is newer. Newer ones come ticked.
 - **This PC** — for a toolbar: `✓` with the versions hooked (e.g. `✓ 2025 2026`), *found … · not hooked*, *points to another drive*, or *not on this PC* (the program isn't installed here). For an app: installed (Start menu ▸ Studio Tools) or *open now*.
 
 Select an app to see its folder, who installed it and when, each hook on this PC and the release notes.
 
-Under **THIS PC** every version of the program found here has a tick. Untick a version (e.g. Maya 2025) to leave it without the toolbar: its hook comes out right away, and Install on this PC / the automatic hooking after an update leave it out. Tick it again to hook it. A hook added by hand is never deleted: 3ds Max's is renamed to `.disabled`, Nuke's line is commented out (asked first).
+Under **THIS PC** every version of the program found here has a tick. Untick a version (e.g. Maya 2025) to leave it without the toolbar: its hook comes out right away, and Hook on this PC / the automatic hooking after an update leave it out. Tick it again to hook it. A hook added by hand is never deleted: 3ds Max's is renamed to `.disabled`, Nuke's line is commented out (asked first).
 
 | Button | What it does |
 | :--- | :--- |
-| **Update** | downloads the ticked ones: toolbars to the drive (a toolbar brings the shared library along when it's missing or old), apps to this PC. |
-| **Install on this PC** | toolbars: hooks them into this PC's programs (if one isn't on the drive yet, it offers to install it there first) — restart the program after. Apps: installs them with a Start menu shortcut. |
+| **Install / Update** | says what it will do with the ticked ones — Install, Update, Install + update, or Reinstall when they are up to date. It downloads toolbars to the drive (a toolbar brings the shared library along when it's missing or old), apps to this PC. |
+| **Hook on this PC** | hooks the ticked toolbars into this PC's programs (if one isn't on the drive yet, it offers to install it there first) — restart the program after. The first installation does it by itself. |
 | **Uninstall from this PC…** | removes only what the installer added; the drive is not touched, and the apps' data stays. |
 | **Rollback…** | the selected one goes back to the version before the last update (one level). |
-| **Install from a file…** (an app's details) | that app from its release ZIP downloaded by hand on another machine (`StudioToolbar-max-2.22.0.zip`, `VFXExplorer_0.69.3_Windows_x64_Portable.zip`…) — for PCs without internet. It is highlighted when GitHub can't be reached. |
+| **Install x.y / Update to x.y** (an app's details) | only that app, ticked or not. |
+| **Install from ZIP… / Update from ZIP…** (an app's details) | that app from its release ZIP downloaded by hand on another machine (`StudioToolbar-max-2.22.0.zip`, `VFXExplorer_0.69.3_Windows_x64_Portable.zip`…) — for PCs without internet. It is highlighted when GitHub can't be reached. |
 | **Open** (an app's details) | starts the app. |
 | **Locate…** (an app's details) | picks the exe of a copy you already have; it is updated there from then on. |
 
 An app that is open is left alone: close it, then Update / Uninstall / Rollback.
 
-## What "install on this PC" writes
+## What "Hook on this PC" writes
 
 | Program | File |
 | :--- | :--- |
@@ -74,7 +75,7 @@ A lock (`<drive>\.stinstaller\lock`) stops two people updating at once. Log: `<d
 
 - The installer downloads from `api.github.com` and `github.com`. If it can't connect but Windows can
   (a firewall that only lets some programs out), it retries through `curl.exe`, built into Windows 10 / 11.
-- No internet at all: download the release ZIP on another machine, select the app and use **Install from a file…**.
+- No internet at all: download the release ZIP on another machine, select the app and use **Install from ZIP…**.
 - Test from a `cmd`: `curl -I https://api.github.com/repos/javibravo-vfx/StudioToolbar-max/releases/latest` → `HTTP/1.1 200`.
 
 ## Command line (scheduled task)
@@ -110,4 +111,4 @@ real window to `docs/screenshot.png`; a push to `main` with a new `app/VERSION` 
 
 ### Private add-on updates
 
-After the initial ZIP install, authorized studio owners can import their private access file using Settings › Import private update access. Installed commercial add-ons now use the same Update button when a newer version is available. No GitHub login is required, and existing tools work offline. Manual ZIP installation and rollback are still available. See [private distribution setup](../distribution/README.md).
+With a private access file (gear menu › Import private update access…), private apps install and update with the same buttons as public ones. No GitHub login is required, and existing tools work offline. Manual ZIP installation and rollback are still available. See [private distribution setup](../distribution/README.md).

@@ -16,7 +16,7 @@ type Settings struct {
 	SkipHooks   []string          `json:"skip_hooks,omitempty"`    // versions not to hook, "maya:2025"
 }
 
-// skipHooks: program versions the user unticked — Install on this PC leaves them out.
+// skipHooks: program versions the user unticked — Hook on this PC leaves them out.
 var skipHooks = map[string]bool{}
 
 func hookSkipped(dcc, label string) bool { return skipHooks[dcc+":"+label] }

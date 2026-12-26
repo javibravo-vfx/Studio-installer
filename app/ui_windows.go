@@ -234,6 +234,9 @@ func pcSummary(r *row) (string, uintptr) {
 		if r.found != nil && r.found.OnPC {
 			return "✓  " + r.found.Version + "  · its own installer", cOK
 		}
+		if r.inst == nil && r.native && !r.nativeExternal && len(r.nativeActive) > 0 {
+			return "still here: " + strings.Join(r.nativeActive, " "), cWarn // taken off the drive from another PC
+		}
 		if r.inst == nil {
 			return "—", cDim
 		}
@@ -298,6 +301,13 @@ func pcSummary(r *row) (string, uintptr) {
 		v = append(v, t.Label)
 	}
 	return "found " + strings.Join(v, ", ") + " · not hooked", cDim
+}
+
+// latestLink: what a click on the LATEST column does, when its text asks for something.
+func latestLink(r *row) (string, string) {
+	if r.app.Disabled || !r.app.Paid || updateAccess.valid() { return "", "" }
+	if r.inst == nil { return "zipof", "Pick "+r.app.Label+"'s ZIP" }
+	return "accessof", "Import this studio's private update access file, to update "+r.app.Label+" from here"
 }
 
 func ghText(r *row) (string, uintptr) {
@@ -393,15 +403,15 @@ func checkGitHub() {
 		switch {
 		case len(res.remotes) == 0 && rateLimitReset.After(time.Now()):
 			setStatus("GitHub's limit for this network (60 checks an hour, shared by the studio) was reached — check again at "+
-				rateLimitReset.Format("15:04")+", or use Install from a file…", cWarn)
+				rateLimitReset.Format("15:04")+", or use Install from ZIP…", cWarn)
 		case len(res.remotes) == 0:
-			setStatus("Can't reach GitHub from this PC — select an app and use Install from a file… with its release ZIP", cErr)
+			setStatus("Can't reach GitHub from this PC — select an app and use Install from ZIP… with its release", cErr)
 		case n > 0:
 			setStatus(fmt.Sprintf("%d update%s available — ticked, click Update%s", n, plural(n), via), cNew)
 		case len(res.errs) > 0:
 			setStatus(fmt.Sprintf("Checked · %d app%s unreachable%s", len(res.errs), plural(len(res.errs)), via), cWarn)
 		default:
-			setStatus("Everything on the drive is up to date"+via, cOK)
+			setStatus("Everything installed is up to date"+via, cOK)
 		}
 	})
 }
@@ -451,12 +461,6 @@ func withShared(list []*row) []*row {
 	return list
 }
 
-type updRes struct {
-	app *App
-	rep *Report
-	err error
-}
-
 // install one app from GitHub where it lives (the drive, or this PC + its shortcut).
 func installRemote(a *App, r Remote, drive, apps string, progress progressFn) (*Report, error) {
 	root := rootFor(a, drive, apps)
@@ -472,29 +476,55 @@ func installRemote(a *App, r Remote, drive, apps string, progress progressFn) (*
 	return rep, err
 }
 
-func updateDrive() {
-	var list []*row
-	for _, r := range withShared(checkedRows(false)) {
-		if !r.app.Disabled && r.remote != nil && (!r.app.Paid || r.inst == nil || newer(r)) {
-			list = append(list, r)
-		}
+// ticked: the ticked rows the main button acts on, and what each one is.
+func ticked() ([]*row, []jobKind) {
+	rows := checkedRows(false)
+	all := make([]jobKind, len(rows))
+	for i, r := range rows {
+		all[i] = jobOf(r.app, r.inst, r.remote)
 	}
-	updateRows(list)
+	var list []*row
+	var kinds []jobKind
+	for _, i := range pickJobs(all) {
+		list, kinds = append(list, rows[i]), append(kinds, all[i])
+	}
+	return list, kinds
 }
 
-// updateSelected: Install / Update in a plugin's details — only that one, ticked or not.
+func updateDrive() {
+	list, kinds := ticked()
+	_, doing := jobLabel(kinds)
+	updateRows(list, doing)
+}
+
+// updateSelected: Install / Update in the details — only that one, ticked or not.
 func updateSelected() {
 	if r := current(); !ui.busy && r != nil && canGet(r) {
-		updateRows([]*row{r})
+		_, doing := jobLabel([]jobKind{jobOf(r.app, r.inst, r.remote)})
+		updateRows([]*row{r}, doing)
 	}
 }
 
 // canGet: there is something to download for it (not installed yet, or a newer version).
 func canGet(r *row) bool {
-	return !r.app.Disabled && r.remote != nil && (r.inst == nil || newer(r))
+	k := jobOf(r.app, r.inst, r.remote)
+	return k == jobInstall || k == jobUpdate
 }
 
-func updateRows(list []*row) {
+// getButton: Install 1.2.0 / Update to 1.2.0 of an app's details.
+func getButton(r *row) (string, string) {
+	where := "the studio drive"
+	if r.app.PC {
+		where = "this PC"
+	}
+	if r.inst == nil {
+		return "Install " + r.remote.Version, "Downloads " + r.app.Label + " " + r.remote.Version + " to " + where
+	}
+	return "Update to " + r.remote.Version, "Updates " + r.app.Label + " on " + where + " from " + r.inst.Version + " to " + r.remote.Version
+}
+
+func updateRows(list []*row, doing string) {
+	list = withShared(list)
 	if len(list) == 0 {
 		return
 	}
@@ -512,7 +542,7 @@ func updateRows(list []*row) {
 	for _, r := range list {
 		jobs = append(jobs, job{r.app, *r.remote})
 	}
-	background("Updating…", func(progress progressFn) (any, error) {
+	background(doing, func(progress progressFn) (any, error) {
 		var out []updRes
 		for _, j := range jobs {
 			rep, err := installRemote(j.a, j.r, drive, apps, progress)
@@ -525,20 +555,15 @@ func updateRows(list []*row) {
 func updateDone(v any) {
 	res := v.([]updRes)
 	refreshLocal()
-	var names, bad []string
-	kept, drive, pc := 0, false, false
+	var bad []string
+	kept, drive := 0, false
 	for _, x := range res {
 		if x.err != nil {
 			bad = append(bad, x.app.Label+": "+x.err.Error())
 			continue
 		}
-		names = append(names, x.app.Label+" "+x.rep.Version)
 		kept += len(x.rep.Kept)
-		if x.app.PC {
-			pc = true
-		} else {
-			drive = true
-		}
+		drive = drive || !x.app.PC
 		for _, r := range ui.rows {
 			if r.app == x.app {
 				r.checked = false
@@ -552,14 +577,7 @@ func updateDone(v any) {
 			hook = append(hook, x.app)
 		}
 	}
-	where := "Updated"
-	switch {
-	case drive && !pc:
-		where = "Drive updated"
-	case pc && !drive:
-		where = "Installed on this PC"
-	}
-	msg := where + "  ·  " + strings.Join(names, ", ")
+	msg := doneText(res)
 	moved := 0
 	for _, x := range res {
 		if x.err == nil && x.rep != nil {
@@ -570,12 +588,14 @@ func updateDone(v any) {
 		msg += fmt.Sprintf("  ·  %d of your scripts moved from max\\tools to scripts\\", moved)
 	}
 	switch {
-	case len(bad) > 0 && len(names) == 0:
+	case len(bad) > 0 && msg == "":
 		setStatus(strings.Join(bad, "  ·  "), cErr)
 	case len(bad) > 0:
 		setStatus(msg+"  ·  "+strings.Join(bad, "  ·  "), cWarn)
 	case kept > 0:
 		setStatus(fmt.Sprintf("%s  ·  %d edited file%s kept as you left them", msg, kept, plural(kept)), cWarn)
+	case drive && nativeOnly(res):
+		setStatus(msg+"  ·  restart 3ds Max to load it", cOK)
 	case drive:
 		setStatus(msg+"  ·  every PC gets it the next time the program starts", cOK)
 	default:
@@ -584,6 +604,16 @@ func updateDone(v any) {
 	if len(hook) > 0 {
 		autoHook(hook, msg)
 	}
+}
+
+// nativeOnly: everything just installed is a native 3ds Max plugin (copied to this PC, not read from the drive).
+func nativeOnly(res []updRes) bool {
+	for _, x := range res {
+		if x.err == nil && pluginKind(&row{app: x.app}) != maxPackageKind {
+			return false
+		}
+	}
+	return true
 }
 
 // needsHook: the program is on this PC and some version of it has no hook yet.
@@ -669,7 +699,7 @@ func toggleNativeVersion(year string){
 }
 
 // toggleHook: tick / untick one version of the selected toolbar's program — hooks it or takes the hook
-// out right away (when the toolbar is on the drive), and remembers it for Install on this PC.
+// out right away (when the toolbar is on the drive), and remembers it for Hook on this PC.
 func toggleHook(i int) {
 	r := current()
 	if r == nil || r.app.DCC == "" || i < 0 || i >= len(ui.targets[r.app.DCC]) {
@@ -713,46 +743,54 @@ func toggleHook(i int) {
 	})
 }
 
-func installLocal() {
-	list := checkedRows(true)
-	if len(list) == 0 {
-		return
-	}
-	var missing, apps []*row
-	var hooks []*App
-	for _, r := range list {
-		switch {
-		case r.app.PC:
-			if r.inst == nil || newer(r) {
-				if r.remote == nil {
-					setStatus(r.app.Label+": check GitHub first (or Install from a file…)", cWarn)
-					return
-				}
-				apps = append(apps, r)
-			}
-		default:
-			hooks = append(hooks, r.app)
-			if r.inst == nil {
-				missing = append(missing, r)
-			}
+// hookRows: the ticked toolbars whose program is on this PC.
+func hookRows() []*row {
+	var out []*row
+	for _, r := range checkedRows(true) {
+		if r.app.DCC != "" && len(ui.targets[r.app.DCC]) > 0 {
+			out = append(out, r)
 		}
+	}
+	return out
+}
+
+// onThisPC: Uninstall from this PC has something to take out.
+func onThisPC(r *row) bool {
+	if r.app.PC {
+		return r.inst != nil
+	}
+	for _, t := range ui.targets[r.app.DCC] {
+		if t.State == "installed" || t.State == "other root" {
+			return true
+		}
+	}
+	return false
+}
+
+func installLocal() {
+	var missing []*row
+	var hooks []*App
+	for _, r := range hookRows() {
+		hooks = append(hooks, r.app)
+		if r.inst == nil {
+			missing = append(missing, r)
+		}
+	}
+	if len(hooks) == 0 {
+		return
 	}
 	if len(missing) > 0 {
 		var names []string
 		for _, r := range missing {
 			names = append(names, r.app.Label)
 			if r.remote == nil {
-				setStatus(strings.Join(names, ", ")+" isn't on the drive yet — Update (or Install from a file…) first", cWarn)
+				setStatus(r.app.Label+" isn't on the drive yet — Check GitHub, or use Install from ZIP… first", cWarn)
 				return
 			}
 		}
-		if !ask(ui.hwnd, "Install on this PC", strings.Join(names, ", ")+" isn't on the studio drive yet.\n\nInstall it there first?") || !ensureRoot() {
+		if !ask(ui.hwnd, "Hook on this PC", strings.Join(names, ", ")+" isn't on the studio drive yet.\n\nInstall it there first?") || !ensureRoot() {
 			return
 		}
-	}
-	if len(apps) == 0 && len(hooks) == 0 {
-		setStatus("Already installed and up to date on this PC", cOK)
-		return
 	}
 	drive, appsRoot, env := ui.root, ui.appsRoot, ui.env
 	type job struct {
@@ -763,36 +801,24 @@ func installLocal() {
 	for _, r := range withShared(missing) {
 		first = append(first, job{r.app, *r.remote})
 	}
-	for _, r := range apps {
-		first = append(first, job{r.app, *r.remote})
-	}
 	type lres struct {
 		a    *App
 		done []Done
 		err  error
 	}
-	background("Installing on this PC…", func(progress progressFn) (any, error) {
+	background("Hooking into the programs on this PC…", func(progress progressFn) (any, error) {
 		var out []lres
 		for _, j := range first {
 			if _, err := installRemote(j.a, j.r, drive, appsRoot, progress); err != nil {
-				if j.a.PC {
-					out = append(out, lres{j.a, nil, err})
-					continue
-				}
 				return nil, fmt.Errorf("%s: %v", j.a.Label, err)
-			}
-			if j.a.PC {
-				out = append(out, lres{j.a, []Done{{"installed", ""}}, nil})
 			}
 		}
 		for i, a := range hooks {
-			progress(i, len(hooks), "Installing "+a.Label+" on this PC…")
+			progress(i, len(hooks), "Hooking "+a.Label+" on this PC…")
 			d, err := localInstall(drive, a.DCC, env)
 			out = append(out, lres{a, d, err})
 		}
-		if len(hooks) > 0 {
-			setRootEnv(drive)
-		}
+		setRootEnv(drive)
 		return out, nil
 	}, func(v any) {
 		refreshLocal()
@@ -815,19 +841,22 @@ func installLocal() {
 		}
 		switch {
 		case len(bad) > 0 && len(ok) > 0:
-			setStatus("Installed  ·  "+strings.Join(ok, "  ·  ")+"  ·  "+strings.Join(bad, "  ·  "), cWarn)
+			setStatus("Hooked on this PC  ·  "+strings.Join(ok, "  ·  ")+"  ·  "+strings.Join(bad, "  ·  "), cWarn)
 		case len(bad) > 0:
 			setStatus(strings.Join(bad, "  ·  "), cErr)
-		case len(hooks) > 0:
-			setStatus("Installed on this PC  ·  "+strings.Join(ok, "  ·  ")+"  ·  restart the programs to load the toolbars", cOK)
 		default:
-			setStatus("Installed on this PC  ·  "+strings.Join(ok, "  ·  ")+"  ·  Start menu ▸ Studio Tools", cOK)
+			setStatus("Hooked on this PC  ·  "+strings.Join(ok, "  ·  ")+"  ·  restart the programs to load the toolbars", cOK)
 		}
 	})
 }
 
 func uninstallLocal() {
-	list := checkedRows(true)
+	var list []*row
+	for _, r := range checkedRows(true) {
+		if onThisPC(r) {
+			list = append(list, r)
+		}
+	}
 	if len(list) == 0 {
 		return
 	}
@@ -1147,10 +1176,10 @@ func installAddonFromFile() {
 		return
 	}
 	drive := ui.root
-	background("Installing the add-on "+info.Name+" "+info.Version+"…", func(progress progressFn) (any, error) {
+	background("Installing "+info.Name+" "+info.Version+"…", func(progress progressFn) (any, error) {
 		_, rep, err := installAddonZip(drive, p, progress)
 		if err == nil && info.Kind == maxPackageKind {
-			// a plugin: on this PC right away when 3ds Max is hooked here; other PCs get it with Install on this PC
+			// a plugin: on this PC right away when 3ds Max is hooked here; other PCs get it with Hook on this PC
 			if len(maxTargets(defaultEnv(), drive)) > 0 {
 				if _, perr := syncMaxPackages(drive, defaultEnv()); perr != nil {
 					err = perr
@@ -1184,6 +1213,7 @@ func removePlugin() {
 	if len(maxTargets(ui.env, ui.root)) > 0 {
 		syncMaxPackages(ui.root, ui.env)
 	}
+	os.RemoveAll(meta(ui.root, "previous", r.app.Key)) // nothing left to roll back
 	logLine(ui.root, "plugin removed: "+r.app.Label)
 	refreshLocal()
 	setStatus(r.app.Label+" removed from the drive", cOK)
@@ -1332,6 +1362,19 @@ func act(a string) {
 		ui.rows[i].checked = !ui.rows[i].checked
 		ui.sel = i
 		ui.notesScroll = 0
+	case strings.HasPrefix(a, "zipof:"), strings.HasPrefix(a, "accessof:"):
+		var i int
+		fmt.Sscanf(a[strings.Index(a, ":"):], ":%d", &i)
+		if ui.busy || i < 0 || i >= len(ui.rows) { return }
+		ui.sel, ui.notesScroll = i, 0
+		switch {
+		case strings.HasPrefix(a, "accessof:"):
+			importUpdateAccess()
+		case ui.rows[i].app.Plugin != "":
+			installAddonFromFile()
+		default:
+			installFromFile()
+		}
 	case strings.HasPrefix(a, "row:"):
 		var i int
 		fmt.Sscanf(a, "row:%d", &i)
@@ -1476,15 +1519,15 @@ func paint(dc uintptr, w, h int) {
 			}
 			group("Studio Toolbars", ui.root, "root",
 				"The studio drive: the toolbars live here for everyone (every PC reads them from here) — click to pick another folder",
-				dc2, []string{"ON THE DRIVE", "UPDATE", "THIS PC"})
+				dc2, []string{"ON THE DRIVE", "LATEST", "THIS PC"})
 		} else if groupStart && appGroup(r.app) == 1 {
-			group("3ds Max", filepath.Join(ui.root, filepath.FromSlash(maxTools)), "plugdir",
+			group("3ds Max plugins", filepath.Join(ui.root, filepath.FromSlash(maxTools)), "plugdir",
 				"Plugins for 3ds Max, in max\\tools (TOOLS ▾ of the toolbar, by kind of work) — click to open the folder. Your own scripts: scripts\\max (SCRIPTS ▾)",
-				cMuted, []string{"ON THE DRIVE", "UPDATE", "THIS PC"})
+				cMuted, []string{"ON THE DRIVE", "LATEST", "THIS PC"})
 		} else if groupStart && appGroup(r.app) == 2 {
 			group("Apps", ui.appsRoot, "approot",
 				"Where new apps are installed on this PC — click to pick another folder. An app you already have elsewhere: select it and Locate…",
-				cMuted, []string{"ON THIS PC", "UPDATE", ""})
+				cMuted, []string{"ON THIS PC", "LATEST", ""})
 		}
 		rr := R(0, ry, leftW, rowH)
 		if i == ui.sel {
@@ -1496,7 +1539,7 @@ func paint(dc uintptr, w, h int) {
 		addHit(rr, fmt.Sprintf("row:%d", i), "", true)
 		cb := R(cols[0], ry+(rowH-S(15))/2, S(15), S(15))
 		if canTick(r) {
-			addHit(R(0, ry, cols[1]-S(4), rowH), fmt.Sprintf("chk:%d", i), "Tick for Update / Install on this PC", !ui.busy)
+			addHit(R(0, ry, cols[1]-S(4), rowH), fmt.Sprintf("chk:%d", i), "Tick it for the buttons below", !ui.busy)
 			checkbox(dc, cb, r.checked)
 		}
 		text(dc, R(cols[1], ry, cols[2]-cols[1]-S(8), rowH), r.app.Label, cFg, fontBold, dtLeft)
@@ -1508,7 +1551,14 @@ func paint(dc uintptr, w, h int) {
 		}
 		text(dc, R(cols[2], ry, cols[3]-cols[2]-S(8), rowH), dv, dc2, fontUI, dtLeft)
 		gt, gc := ghText(r)
-		text(dc, R(cols[3], ry, cols[4]-cols[3]-S(8), rowH), gt, gc, fontUI, dtLeft)
+		gr := R(cols[3], ry, cols[4]-cols[3]-S(8), rowH)
+		if la, tip := latestLink(r); la != "" { // the text is a link: it does what it says
+			la = fmt.Sprintf("%s:%d", la, i)
+			addHit(R(cols[3], ry, imin(textWidth(dc, gt, fontUI)+S(6), gr.w()), rowH), la, tip, !ui.busy)
+			gc = cAccent
+			if ui.hover == la { gc = rgb(120, 225, 245) }
+		}
+		text(dc, gr, gt, gc, fontUI, dtLeft)
 		pt, pc := pcSummary(r)
 		text(dc, R(cols[4], ry, leftW-cols[4]-S(12), rowH), pt, pc, fontUI, dtLeft)
 		fill(dc, R(S(12), ry+rowH-1, leftW-S(24), 1), cLine2)
@@ -1536,18 +1586,14 @@ func paint(dc uintptr, w, h int) {
 	}
 	// action buttons
 	ay := bottom + (actH-S(34))/2
-	nCheck := len(checkedRows(false))
-	nTB := len(checkedRows(true))
 	idle := !ui.busy
 	cur := current()
-	label := "Update"
-	if nCheck > 0 {
-		label = fmt.Sprintf("Update  ·  %d", nCheck)
-	}
-	anyRemote := false
-	for _, r := range ui.rows {
-		if r.remote != nil {
-			anyRemote = true
+	list, kinds := ticked()
+	label, _ := jobLabel(kinds)
+	nHook, nHere := len(hookRows()), 0
+	for _, r := range checkedRows(true) {
+		if onThisPC(r) {
+			nHere++
 		}
 	}
 	x := S(16)
@@ -1556,10 +1602,10 @@ func paint(dc uintptr, w, h int) {
 		a, l, tip string
 		en, prim  bool
 	}{
-		{"update", label, "Downloads the ticked updates: toolbars and plugins to the studio drive, apps to this PC", idle && nCheck > 0 && anyRemote, true},
-		{"local", "Install on this PC", "Toolbars: hooks them into every version of their program on this PC. Apps: installs them here with a Start menu shortcut", idle && nTB > 0, false},
-		{"unlocal", "Uninstall from this PC…", "Takes the ticked ones out of this PC (the drive is not touched; the apps' data stays)", idle && nTB > 0, false},
-		{"rollback", "Rollback…", "Puts back the version before the last update (selected one)", idle && cur != nil && backupInfo(rootOf(cur.app), cur.app) != nil, false},
+		{"update", label, "Downloads the ticked ones: toolbars and plugins to the studio drive, apps to this PC", idle && len(list) > 0, len(kinds) == 0 || kinds[0] != jobReinstall},
+		{"local", "Hook on this PC", "Hooks the ticked toolbars into their programs on this PC (done by itself the first time they are installed)", idle && nHook > 0, false},
+		{"unlocal", "Uninstall from this PC…", "Takes the ticked ones out of this PC (the drive is not touched; the apps' data stays)", idle && nHere > 0, false},
+		{"rollback", "Rollback…", "Puts back the version before the last update (selected one)", idle && cur != nil && cur.inst != nil && backupInfo(rootOf(cur.app), cur.app) != nil, false},
 	} {
 		wd := bw(b.l)
 		button(dc, R(x, ay, wd, S(34)), b.a, b.l, b.tip, b.en, b.prim)
@@ -1660,11 +1706,8 @@ func paintPluginDetails(dc uintptr, r *row, box rect) {
 		btn("adopt", "Make it a plugin", "Moves "+r.app.Label+"'s files to "+appDir(ui.root, r.app)+" with an addon.json (nothing deleted)", !ui.busy, true)
 	}
 	if canGet(r) {
-		gl := "Install " + r.remote.Version
-		if r.inst != nil {
-			gl = "Update to " + r.remote.Version
-		}
-		btn("getone", gl, "Downloads "+r.app.Label+" "+r.remote.Version+" to "+appDir(ui.root, r.app), !ui.busy, true)
+		gl, tip := getButton(r)
+		btn("getone", gl, tip, !ui.busy, true)
 	}
 	btn("pluginzip", zl, "Pick "+r.app.Label+"'s ZIP: it goes to "+appDir(ui.root, r.app)+" and shows in the toolbar's TOOLS ▾", !ui.busy, r.inst == nil && !canGet(r))
 	btn("plugfolder", "Open folder", appDir(ui.root, r.app), r.inst != nil, false)
@@ -1729,7 +1772,7 @@ func paintDetails(dc uintptr, r *row, box rect) {
 	text(dc, R(x, y, w, S(26)), title, cFg, fontTitle, dtLeft)
 	y += S(30)
 	if r.app.Paid {
-		text(dc,R(x,y,w,S(20)),"Protected updates",cMuted,fontUI,dtLeft)
+		text(dc,R(x,y,w,S(20)),"Private app",cMuted,fontUI,dtLeft)
 		y += S(22)
 	} else if r.app.Repo != "" {
 		rw := textWidth(dc, r.app.Repo, fontUI)
@@ -1763,7 +1806,11 @@ func paintDetails(dc uintptr, r *row, box rect) {
 		}
 		lines = append(lines, s)
 	} else {
-		lines = append(lines, "Not on the drive yet")
+		if r.app.PC {
+			lines = append(lines, "Not installed on this PC yet")
+		} else {
+			lines = append(lines, "Not on the drive yet")
+		}
 	}
 	if r.app.Disabled { lines = append(lines,"Retired from the catalogue. Installed files are left intact.")
 	} else if r.app.Paid && !updateAccess.valid() { lines = append(lines,"Install it from its ZIP, or import private update access (gear menu).") }
@@ -1784,6 +1831,10 @@ func paintDetails(dc uintptr, r *row, box rect) {
 		button(dc, R(bx, y, bw, S(28)), act, label, tip, en, prim)
 		bx += bw + S(6)
 	}
+	if canGet(r) {
+		gl, tip := getButton(r)
+		btn("getone", gl, tip, !ui.busy, true)
+	}
 	if r.app.PC {
 		if r.inst != nil {
 			btn("open", "Open", "Starts "+r.app.Exe, true, false)
@@ -1794,17 +1845,21 @@ func paintDetails(dc uintptr, r *row, box rect) {
 		}
 	}
 	offline := r.rerr != "" && !strings.Contains(r.rerr, "limit")
-	btn("zip", "Install from a file…", "No internet here? Download the "+r.app.Label+" release ZIP on another machine and install it from the file", !ui.busy, offline)
+	zl := "Install from ZIP…"
+	if r.inst != nil {
+		zl = "Update from ZIP…"
+	}
+	btn("zip", zl, "No internet here? Download the "+r.app.Label+" release ZIP on another machine and pick it here", !ui.busy, offline)
 	y += S(28)
 	if offline {
 		y += S(6)
-		y += textWrap(dc, R(x, y, w, S(200)), "Can't reach GitHub from this PC — download the ZIP of the release on another machine and use Install from a file…", cWarn, fontSmall, true)
+		y += textWrap(dc, R(x, y, w, S(200)), "Can't reach GitHub from this PC — download the ZIP of the release on another machine and use "+zl, cWarn, fontSmall, true)
 	}
 	y += S(14)
 	y = section(dc, x, y, w, "THIS PC")
 	if r.app.PC {
 		if r.inst == nil {
-			y += textWrap(dc, R(x, y, w, S(200)), "Not found here — tick it and Install on this PC (Start menu ▸ Studio Tools), or Locate… the one you already have", cDim, fontUI, true)
+			y += textWrap(dc, R(x, y, w, S(200)), "Not found here — Install puts it in Start menu ▸ Studio Tools; or Locate… the one you already have", cDim, fontUI, true)
 		} else {
 			y += textWrap(dc, R(x, y, w, S(200)), "✓  Start menu ▸ Studio Tools ▸ "+r.app.Label+"  ·  it updates itself too", cOK, fontUI, true)
 		}
@@ -1864,6 +1919,8 @@ func paintDetails(dc uintptr, r *row, box rect) {
 	notes := "Check GitHub to see the latest version."
 	nc := cDim
 	switch {
+	case r.app.Paid && !updateAccess.valid():
+		notes = "Needs private update access (gear menu) to see the latest version."
 	case r.remote != nil:
 		notes, nc = r.remote.Version+"\n\n"+plainNotesPortable(r.remote.Notes), cFg
 	case r.rerr != "":

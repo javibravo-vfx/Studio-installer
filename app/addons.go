@@ -316,7 +316,7 @@ func addonsIn(base string, seen map[string]bool) []AddonInfo {
 // ── plugin add-ons (kind "max-package") ──────────────────────────────────────
 // An Autodesk plugin package (PackageContents.xml + a build per Max version, e.g. Studio Outliner) is
 // only loaded by 3ds Max from an ApplicationPlugins folder of the PC. When 3ds Max is hooked on a PC
-// (Install on this PC), every such add-on of the drive is copied to the user's
+// (Hook on this PC), every such add-on of the drive is copied to the user's
 // %APPDATA%\Autodesk\ApplicationPlugins\<add-on> — no administrator needed — and kept in step with
 // the drive. A marker file says the folder is ours; folders without it are never touched.
 
