@@ -1,5 +1,10 @@
 # Changelog — Studio Installer
 
+## 0.6.7
+
+- The window opens with the size and place it was left with, also maximized. If its monitor isn't there, it opens inside the one
+  that is.
+
 ## 0.6.6
 
 **Clearer list**

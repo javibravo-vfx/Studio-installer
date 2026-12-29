@@ -1270,6 +1270,7 @@ func selfUpdate() {
 		return
 	}
 	r := *ui.self
+	saveWindow(ui.hwnd) // the new one opens before this one closes
 	background("Updating the installer…", func(progress progressFn) (any, error) {
 		return nil, applySelf(r, func(d, t int64) { progress(int(d>>10), int(t>>10), "Downloading the installer…") })
 	}, func(any) { call(user, "DestroyWindow", ui.hwnd) })
@@ -2150,7 +2151,11 @@ func wndProc(h, m, w, l uintptr) uintptr {
 		if ui.busy && !ask(h, "Studio Installer", "Still working — close anyway?\n\nAn update stopped halfway can be finished by running it again.") {
 			return 0
 		}
+	case 0x0232: // WM_EXITSIZEMOVE: moved or resized by hand
+		saveWindow(h)
+		return 0
 	case 0x0002: // WM_DESTROY
+		saveWindow(h)
 		call(user, "PostQuitMessage", 0)
 		return 0
 	}
@@ -2195,12 +2200,13 @@ func runUI() {
 		dpi = int(d)
 		call(user, "SetWindowPos", ui.hwnd, 0, 0, 0, n(S(1140)), n(S(760)), 0x16)
 	}
+	show := restoreWindow(ui.hwnd)
 	makeFonts()
 	dark := int32(1)
 	call(dwm, "DwmSetWindowAttribute", ui.hwnd, 20, ptr(&dark), 4)
 	refreshLocal()
 	ui.status, ui.statusCol = "Studio drive  "+ui.root, cMuted
-	call(user, "ShowWindow", ui.hwnd, 5)
+	call(user, "ShowWindow", ui.hwnd, show)
 	call(user, "UpdateWindow", ui.hwnd)
 	if os.Getenv("STINSTALLER_OFFLINE") == "" && !loadSettings().NoAutoCheck {
 		checkGitHub()

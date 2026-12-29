@@ -14,6 +14,7 @@ type Settings struct {
 	AppPaths    map[string]string `json:"app_paths,omitempty"`     // an app located by hand: its folder
 	NoAutoCheck bool              `json:"no_auto_check,omitempty"` // don't look at GitHub when the window opens
 	SkipHooks   []string          `json:"skip_hooks,omitempty"`    // versions not to hook, "maya:2025"
+	Window      *WindowState      `json:"window,omitempty"`        // size and place, as it was left
 }
 
 // skipHooks: program versions the user unticked — Hook on this PC leaves them out.
