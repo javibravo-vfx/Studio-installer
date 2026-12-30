@@ -69,9 +69,18 @@ func catalogPath(s string) bool {
 	return true
 }
 func appGroup(a *App) int {
-	if a.PC { return 2 }
+	if a.PC { return 3 }
+	if a.Plugin == "nuke" { return 2 }
 	if a.Plugin != "" { return 1 }
 	return 0
+}
+
+// builtInTool: a Nuke tool this installer ships with. Installers before 0.7 reject a whole catalogue
+// that has one, so it may be missing there: that doesn't retire it (an entry with enabled:false does).
+func builtInTool(a App) bool {
+	if a.Plugin != "nuke" { return false }
+	for _, d := range defaultApps { if d.Key == a.Key { return true } }
+	return false
 }
 
 // An inventory may add portable PC apps and Max add-ons. Toolbar hooks have
@@ -113,10 +122,11 @@ func validCatalogEntry(e catalogEntry, known map[string]App) (App, error) {
 			strings.EqualFold(a.Folder,"StudioInstaller") || strings.EqualFold(a.Exe,"StudioInstaller.exe") ||
 			strings.HasPrefix(a.Key,"addon-") { return App{}, errors.New("invalid portable app") }
 	case a.Plugin != "":
-		if a.Kind != "zip" || a.Plugin != "max" || a.DCC != "" || a.Exe != "" ||
-			!strings.HasPrefix(a.Folder, maxTools+"/") || !catalogComponent(strings.TrimPrefix(a.Folder,maxTools+"/")) ||
-			a.Key != "addon-"+strings.ToLower(strings.TrimPrefix(a.Folder,maxTools+"/")) {
-			return App{}, errors.New("invalid Max add-on identity")
+		base := toolsFolder(a.Plugin)
+		if a.Kind != "zip" || (a.Plugin != "max" && a.Plugin != "nuke") || a.DCC != "" || a.Exe != "" ||
+			!strings.HasPrefix(a.Folder, base+"/") || !catalogComponent(strings.TrimPrefix(a.Folder,base+"/")) ||
+			a.Key != "addon-"+strings.ToLower(strings.TrimPrefix(a.Folder,base+"/")) {
+			return App{}, errors.New("invalid add-on identity")
 		}
 	default:
 		if a.Kind != "release" && a.Kind != "branch" { return App{}, errors.New("unsupported toolbar") }
@@ -165,13 +175,13 @@ func mergeCatalog(previous []App, doc catalogDoc) ([]App, error) {
 	// the latest inventory. Existing installations/backups are never deleted.
 	for _, a := range previous {
 		if !seen[a.Key] {
-			a.Disabled = true
+			a.Disabled = a.Disabled || !builtInTool(a)
 			seen[a.Key] = true
 			out = append(out, a)
 		}
 	}
 	for _, a := range defaultApps {
-		if !seen[a.Key] { a.Disabled = true; out = append(out, a) }
+		if !seen[a.Key] { a.Disabled = !builtInTool(a); out = append(out, a) }
 	}
 	if len(out) > 100 { return nil, errors.New("too many app identities") }
 	// A new app cannot steal a folder/executable/shortcut owned by another

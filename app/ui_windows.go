@@ -151,7 +151,7 @@ func refreshLocal() {
 		ui.targets[t.DCC] = append(ui.targets[t.DCC], t)
 	}
 	addons:=map[string]AddonInfo{}
-	for _, a:=range installedAddons(ui.root){addons["addon-"+strings.ToLower(a.Slug)]=a}
+	for _, a:=range installedAddons(ui.root){if a.Host=="nuke"{continue};addons["addon-"+strings.ToLower(a.Slug)]=a}
 	maxYears:=maxVersions(ui.env)
 	for _, r := range ui.rows {
 		r.inst = installedOn(rootOf(r.app), r.app)
@@ -222,15 +222,17 @@ func canRollback(r *row) bool {
 	return b != nil && b.From != r.inst.Version // a reinstall leaves nothing to go back to
 }
 
-// toolPC: where a script tool of 3ds Max works on this PC — the versions with the toolbar, which loads it.
-func toolPC() (string, uintptr) {
+// toolPC: where a script tool of a program works on this PC — the versions with the toolbar, which loads it.
+func toolPC(host string) (string, uintptr) {
+	name := toolHost(host)
 	var on []string
-	for _, t := range ui.targets["max"] {
+	for _, t := range ui.targets[host] {
 		if t.State == "installed" { on = append(on, t.Label) }
 	}
+	if host == "nuke" && len(on) > 0 && !nukeLoadsTools(ui.root) { return "update the Nuke toolbar", cWarn }
 	if len(on) > 0 { return "✓  " + strings.Join(on, "  "), cOK }
-	if len(ui.targets["max"]) == 0 { return "not on this PC", cDim }
-	return "needs the 3ds Max toolbar", cWarn
+	if len(ui.targets[host]) == 0 { return "not on this PC", cDim }
+	return "needs the "+name+" toolbar", cWarn
 }
 
 func newer(r *row) bool {
@@ -264,7 +266,7 @@ func pcSummary(r *row) (string, uintptr) {
 			for _,year:=range r.nativeYears{if !hookSkipped(r.app.Key,year){return "choose Max versions",cWarn}}
 			return "all versions unticked",cDim
 		}
-		return toolPC()
+		return toolPC(r.app.Plugin)
 	}
 	if r.app.PC {
 		if r.inst == nil {
@@ -1219,15 +1221,15 @@ func removePlugin() {
 	dir := appDir(ui.root, r.app)
 	back := "Its ZIP brings it back."
 	if r.remote != nil { back = "Install brings it back." }
-	if !ask(ui.hwnd, "Remove "+r.app.Label, "Take "+r.app.Label+" off the drive?\n\n"+dir+"\n\nEvery PC loses it from TOOLS ▾. "+
+	if !ask(ui.hwnd, "Remove "+r.app.Label, "Take "+r.app.Label+" off the drive?\n\n"+dir+"\n\nEvery PC loses it from "+toolHost(r.app.Plugin)+". "+
 		back) {
 		return
 	}
 	if err := os.RemoveAll(dir); err != nil {
-		setStatus(r.app.Label+": "+errText(err)+" — close 3ds Max and try again", cErr)
+		setStatus(r.app.Label+": "+errText(err)+" — close "+toolHost(r.app.Plugin)+" and try again", cErr)
 		return
 	}
-	if len(maxTargets(ui.env, ui.root)) > 0 {
+	if r.app.Plugin == "max" && len(maxTargets(ui.env, ui.root)) > 0 {
 		syncMaxPackages(ui.root, ui.env)
 	}
 	os.RemoveAll(meta(ui.root, "previous", r.app.Key)) // nothing left to roll back
@@ -1336,8 +1338,9 @@ func act(a string) {
 		installFromFile()
 	case a == "pluginzip":
 		installAddonFromFile()
-	case a == "plugdir", a == "plugfolder":
+	case a == "plugdir", a == "nukedir", a == "plugfolder":
 		dir := filepath.Join(ui.root, filepath.FromSlash(maxTools))
+		if a == "nukedir" { dir = filepath.Join(ui.root, filepath.FromSlash(nukeTools)) }
 		if r := current(); a == "plugfolder" && r != nil && r.app.Plugin != "" {
 			dir = appDir(ui.root, r.app)
 		}
@@ -1543,6 +1546,10 @@ func paint(dc uintptr, w, h int) {
 				"Kept in the studio drive, max\\tools — click to open it. Your own scripts go in scripts\\max (SCRIPTS ▾)",
 				cMuted, []string{"ON THE DRIVE", "LATEST", "THIS PC"})
 		} else if groupStart && appGroup(r.app) == 2 {
+			group("Tools for Nuke", "no folder to choose — the Nuke toolbar loads them", "nukedir",
+				"Kept in the studio drive, nuke\\tools — click to open it. The Studio Toolbar for Nuke loads them when Nuke starts",
+				cMuted, []string{"ON THE DRIVE", "LATEST", "THIS PC"})
+		} else if groupStart && appGroup(r.app) == 3 {
 			group("Apps", "This PC  "+ui.appsRoot, "approot",
 				"Where new apps are installed on this PC — click to pick another folder. An app you already have elsewhere: select it and Locate…",
 				cMuted, []string{"ON THIS PC", "LATEST", ""})
@@ -1674,7 +1681,7 @@ func paint(dc uintptr, w, h int) {
 	text(dc, R(S(30), sy, w-S(60)-pw, statusH), msg, mc, fontUI, dtLeft)
 }
 
-// paintPluginDetails: a plugin of the 3ds Max section — its ZIP, its folder, remove.
+// paintPluginDetails: a plugin of the 3ds Max or Nuke section — its ZIP, its folder, remove.
 func paintPluginDetails(dc uintptr, r *row, box rect) {
 	x, y, w := int(box.L), int(box.T), box.w()
 	text(dc, R(x, y, w, S(26)), r.app.Label, cFg, fontTitle, dtLeft)
@@ -1732,9 +1739,9 @@ func paintPluginDetails(dc uintptr, r *row, box rect) {
 		gl, tip := getButton(r)
 		btn("getone", gl, tip, !ui.busy, true)
 	}
-	btn("pluginzip", zl, "Pick "+r.app.Label+"'s ZIP: it goes to "+appDir(ui.root, r.app)+" and shows in the toolbar's TOOLS ▾", !ui.busy, r.inst == nil && !canGet(r))
+	btn("pluginzip", zl, "Pick "+r.app.Label+"'s ZIP: it goes to "+appDir(ui.root, r.app)+" and "+toolWhere(r.app.Plugin), !ui.busy, r.inst == nil && !canGet(r))
 	btn("plugfolder", "Open folder", appDir(ui.root, r.app), r.inst != nil, false)
-	btn("pluginrm", "Remove…", "Takes it off the drive (every PC loses it from TOOLS ▾)", !ui.busy && r.inst != nil, false)
+	btn("pluginrm", "Remove…", "Takes it off the drive (every PC loses it from "+toolHost(r.app.Plugin)+")", !ui.busy && r.inst != nil, false)
 	y += S(42)
 	y = section(dc, x, y, w, "THIS PC")
 	pt, pc := pcSummary(r)
@@ -1775,6 +1782,15 @@ func paintPluginDetails(dc uintptr, r *row, box rect) {
 			text(dc,R(x,y,w,S(24)),"Selection saved for the first installation",cDim,fontSmall,dtLeft)
 		}
 		return
+	} else if r.inst != nil && r.app.Plugin == "nuke" {
+		switch {
+		case pc == cOK:
+			pt += "\nThe Studio Toolbar loads it from the studio drive when Nuke starts: press Tab in the node graph and type its name. Nothing is copied to this PC."
+		case !nukeLoadsTools(ui.root):
+			pt = "It needs Studio Toolbar for Nuke 0.8.0 or newer on the drive: install or update Nuke in the list."
+		default:
+			pt = "The Studio Toolbar for Nuke loads it — hook the Nuke toolbar on this PC to have it."
+		}
 	} else if r.inst != nil {
 		if pc == cOK {
 			pt += "\nThe Studio Toolbar loads it from the studio drive: in 3ds Max, TOOLS ▾. Nothing is copied to this PC."

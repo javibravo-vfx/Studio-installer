@@ -1,5 +1,14 @@
 # Changelog — Studio Installer
 
+## 0.7.0
+
+**Tools for Nuke**
+- New section in the list, like *Tools for 3ds Max*: tools installed in the studio drive (`nuke\tools`) and loaded by the Studio
+  Toolbar for Nuke when Nuke starts. Nothing is copied to each PC, and updating the toolbar leaves them alone.
+- **Flare Lite Fast** is the first one: headlight flares and volumetric beams from the 3D camera and one Axis per light.
+- They need Studio Toolbar for Nuke 0.8.0 or newer; the THIS PC column says so when it has to be updated.
+- An add-on ZIP says which program it is for in its `addon.json` (`"host": "nuke"`; without it, 3ds Max).
+
 ## 0.6.7
 
 - The window opens with the size and place it was left with, also maximized. If its monitor isn't there, it opens inside the one

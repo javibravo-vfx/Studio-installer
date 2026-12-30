@@ -28,8 +28,17 @@ const (
 	addonsFolder  = "addons"    // 3.0: plugins were here — moved to scripts\max
 	scriptsFolder = "scripts"   // scripts\<dcc>: the user's own scripts (SCRIPTS ▾)
 	maxTools      = "max/tools" // 3.2+: every tool of the 3ds Max toolbar — its own and the plugins (TOOLS ▾), each plugin with an addon.json
+	nukeTools     = "nuke/tools" // tools of the Nuke toolbar (0.8.0+ loads every folder with an addon.json)
 	addonManifest = "addon.json"
 )
+
+// toolsFolder: where the tools of a program ("max", "nuke") live on the drive.
+func toolsFolder(host string) string {
+	if host == "nuke" {
+		return nukeTools
+	}
+	return maxTools
+}
 
 // afterDriveInstall: what a toolbar install needs around it on the drive.
 func afterDriveInstall(root string, a *App, files map[string]string, rep *Report) {
@@ -195,6 +204,7 @@ type AddonInfo struct {
 	Name, Version, Slug, Prefix string
 	Kind                        string // "" (script, run from the drive) or "max-package" (Autodesk plugin package)
 	Dir                         string // where it is on the drive (installedAddons)
+	Host                        string // the program it is for: "max" (default) or "nuke"
 }
 
 var slugRe = regexp.MustCompile(`[^A-Za-z0-9_\-]+`)
@@ -233,6 +243,7 @@ func identifyAddonZip(p string) (*AddonInfo, error) {
 		Name    string `json:"name"`
 		Version string `json:"version"`
 		Kind    string `json:"kind"`
+		Host    string `json:"host"`
 	}
 	if err := json.NewDecoder(rc).Decode(&m); err != nil {
 		return nil, fmt.Errorf("%s can't be read: %v", addonManifest, err)
@@ -248,21 +259,32 @@ func identifyAddonZip(p string) (*AddonInfo, error) {
 	if v == "" {
 		v = "?"
 	}
+	host := strings.ToLower(strings.TrimSpace(m.Host))
+	if host == "" {
+		host = "max"
+	}
+	if host != "max" && host != "nuke" {
+		return nil, fmt.Errorf("%s: it is for %q, which this Studio Installer doesn't know", addonManifest, m.Host)
+	}
 	return &AddonInfo{Name: strings.TrimSpace(m.Name), Version: v, Slug: slug, Prefix: prefix,
-		Kind: strings.ToLower(strings.TrimSpace(m.Kind))}, nil
+		Kind: strings.ToLower(strings.TrimSpace(m.Kind)), Host: host}, nil
 }
 
 // addonApp: the App an add-on is installed as (<root>\scripts\max\<slug>, its own stamp and backup) — the plugin
 // of the 3ds Max section when it's one of them.
 func addonApp(info *AddonInfo) *App {
 	key := "addon-" + strings.ToLower(info.Slug)
-	if a := findApp(key); a != nil && a.Plugin != "" {
+	host := info.Host
+	if host == "" {
+		host = "max"
+	}
+	if a := findApp(key); a != nil && a.Plugin == host {
 		c := *a
 		c.ZipPrefix = info.Prefix
 		return &c
 	}
-	return &App{Key: key, Label: info.Name, Folder: maxTools + "/" + info.Slug,
-		Kind: "addon", ZipPrefix: info.Prefix, Plugin: "max"}
+	return &App{Key: key, Label: info.Name, Folder: toolsFolder(host) + "/" + info.Slug,
+		Kind: "addon", ZipPrefix: info.Prefix, Plugin: host}
 }
 
 // installAddonZip installs (or updates) an add-on from its ZIP into <root>\addons\<name>.
@@ -271,8 +293,8 @@ func installAddonZip(root, p string, progress progressFn) (*AddonInfo, *Report, 
 	if err != nil {
 		return nil, nil, err
 	}
-	if err := os.MkdirAll(filepath.Join(root, filepath.FromSlash(maxTools)), 0o755); err != nil {
-		return info, nil, permErr(err, filepath.Join(root, filepath.FromSlash(maxTools)))
+	if dir := filepath.Join(root, filepath.FromSlash(toolsFolder(info.Host))); os.MkdirAll(dir, 0o755) != nil {
+		return info, nil, fmt.Errorf("no permission to write %s", dir)
 	}
 	rep, err := installZip(root, addonApp(info), p, info.Version, progress)
 	return info, rep, err
@@ -284,6 +306,10 @@ func installedAddons(root string) []AddonInfo {
 	seen := map[string]bool{}
 	for _, base := range []string{filepath.Join(root, filepath.FromSlash(maxTools)), filepath.Join(root, scriptsFolder, "max"), filepath.Join(root, addonsFolder)} {
 		out = append(out, addonsIn(base, seen)...)
+	}
+	for _, a := range addonsIn(filepath.Join(root, filepath.FromSlash(nukeTools)), map[string]bool{}) {
+		a.Host, a.Kind = "nuke", ""
+		out = append(out, a)
 	}
 	return out
 }

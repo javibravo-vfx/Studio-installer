@@ -11,8 +11,8 @@ package main
 //	PC:             a standalone app installed on each PC (<apps folder>\<Folder>), not on the drive:
 //	                it keeps its data next to its exe, which can't be shared between users
 //	Exe:            its exe (version read from it, Start menu shortcut, "open")
-//	Plugin:         a plugin / script package of a program ("max"): <root>\scripts\<dcc>\<name>, with an addon.json;
-//	                shown in that program's section (3ds Max), installed in max\tools and listed by its toolbar's TOOLS ▾
+//	Plugin:         a plugin / script package of a program ("max" or "nuke"), with an addon.json: shown in that
+//	                program's section and installed in <program>\tools\<name>, where its toolbar loads it from
 //	Paid:           sold apart: installs / updates via the private distribution service with an access key, else from its ZIP
 type App struct {
 	Key, Label, Repo, Folder string
@@ -51,6 +51,9 @@ var defaultApps = []App{
 		Asset: "StudioOutliner-v{v}.zip", Plugin: "max", MaxVersions: []string{"2025","2026","2027"}, Paid: true, About: "Maya-style outliner for 3ds Max 2025–2027 (a plugin: copied to this PC's ApplicationPlugins)"},
 	{Key: "addon-overscanmodifier", Label: "Overscan Modifier", Repo: "javibravo-vfx/OverscanModifier-max", Folder: "max/tools/OverscanModifier", Kind: "zip",
 		Asset: "OverscanModifier-v{v}.zip", Plugin: "max", MaxVersions: []string{"2025","2026","2027"}, About: "Camera overscan, render scale and Nuke export."},
+	// Nuke · tools, loaded by the Nuke toolbar (0.8.0+) from nuke\tools
+	{Key: "addon-flarelitefast", Label: "Flare Lite Fast", Repo: "javibravo-vfx/FlareLiteFast-nuke", Folder: "nuke/tools/FlareLiteFast", Kind: "zip",
+		Asset: "FlareLiteFast-v{v}.zip", Plugin: "nuke", About: "Headlight flares and volumetric beams from the 3D camera and one Axis per light. Creating the node needs NukeX or Nuke Studio."},
 	{Key: "vfxexplorer", Label: "VFX Explorer", Repo: "javibravo-vfx/VFX-Explorer", Folder: "VFXExplorer", Kind: "release",
 		Asset: "VFXExplorer_{v}_Windows_x64_Portable.zip", ZipPrefix: "VFXExplorer", PC: true, Exe: "VFXExplorer.exe"},
 	{Key: "photolitefast", Label: "Photo Lite Fast", Repo: "javibravo-vfx/PhotoLiteFast", Folder: "PhotoLiteFast", Kind: "release",
